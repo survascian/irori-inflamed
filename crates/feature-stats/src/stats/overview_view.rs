@@ -3,14 +3,18 @@
 
 use std::sync::Arc;
 
+use chrono::Datelike as _;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    linear_color_stop, linear_gradient, relative, rems,
+    linear_color_stop, linear_gradient, px, relative, rems,
 };
 use irori_core::{GameId, GameInfo};
 use irori_services::LibrarySnapshot;
@@ -216,10 +220,14 @@ impl StatsView {
                     .as_ref()
                     .and_then(|h| h.first_day())
                     .filter(|f| o.period.span == Span::All || *f > o.period.start);
+                let month_spans_el = (!o.month_spans.is_empty()).then(|| {
+                    self.render_month_span_bars(o, &colors, library, cx)
+                });
                 v_flex()
                     .w_full()
                     .gap_3()
                     .child(plot_el)
+                    .when_some(month_spans_el, |d, spans| d.child(spans))
                     .when(!o.chart.series.is_empty(), |d| d.child(legend))
                     .when_some(since, |d, first| {
                         d.child(xs(
@@ -476,6 +484,155 @@ fn period_summary(
 }
 
 impl StatsView {
+    fn render_month_span_bars(
+        &self,
+        o: &Overview,
+        colors: &[Hsla],
+        library: &LibrarySnapshot,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let bars = &o.chart.bars;
+        let bar_count = bars.len().max(1);
+        let mut rows = v_flex().w_full().pl(rems(2.75)).gap_1p5();
+        let mut legend_items = h_flex().w_full().flex_wrap().gap_1p5();
+        for (ix, span) in o.month_spans.iter().take(6).enumerate() {
+            let color = game_bar_color(&o.chart, colors, &span.game, c.primary);
+            let title = game_title(&span.game, library);
+            let span_label = if span.start_month == span.end_month {
+                text::month_year(span.start_month).to_string()
+            } else if span.start_month.year() == span.end_month.year() {
+                format!(
+                    "{} – {}",
+                    crate::playtime_dialog::short_month_name(span.start_month.month()),
+                    text::month_year(span.end_month)
+                )
+            } else {
+                format!(
+                    "{} – {}",
+                    text::month_year(span.start_month),
+                    text::month_year(span.end_month)
+                )
+            };
+            let duration_label = text::duration(span.total_seconds);
+            let (left_frac, width_frac) = match o.chart.unit {
+                Unit::Day => (0.0f32, 1.0f32),
+                Unit::Month => {
+                    let first = bars
+                        .iter()
+                        .position(|b| {
+                            let bm = b.start.with_day(1).unwrap_or(b.start);
+                            bm >= span.start_month && bm <= span.end_month
+                        })
+                        .unwrap_or(0);
+                    let last = bars
+                        .iter()
+                        .rposition(|b| {
+                            let bm = b.start.with_day(1).unwrap_or(b.start);
+                            bm >= span.start_month && bm <= span.end_month
+                        })
+                        .unwrap_or(bar_count.saturating_sub(1));
+                    let left = (first as f32 / bar_count as f32).clamp(0.0, 1.0);
+                    let max_w = (1.0 - left).max(0.0);
+                    let min_w = (1.0 / bar_count as f32).min(max_w);
+                    let width = ((last.saturating_sub(first) + 1) as f32 / bar_count as f32)
+                        .clamp(min_w, max_w);
+                    (left, width)
+                }
+                Unit::Year => {
+                    let first = bars
+                        .iter()
+                        .position(|b| {
+                            b.start.year() >= span.start_month.year()
+                                && b.start.year() <= span.end_month.year()
+                        })
+                        .unwrap_or(0);
+                    let last = bars
+                        .iter()
+                        .rposition(|b| {
+                            b.start.year() >= span.start_month.year()
+                                && b.start.year() <= span.end_month.year()
+                        })
+                        .unwrap_or(bar_count.saturating_sub(1));
+                    let left = (first as f32 / bar_count as f32).clamp(0.0, 1.0);
+                    let max_w = (1.0 - left).max(0.0);
+                    let min_w = (1.0 / bar_count as f32).min(max_w);
+                    let width = ((last.saturating_sub(first) + 1) as f32 / bar_count as f32)
+                        .clamp(min_w, max_w);
+                    (left, width)
+                }
+            };
+            let edit_id = span.game.clone();
+            let edit_id_leg = span.game.clone();
+            let tip_text: SharedString =
+                format!("{title} · {duration_label} ({span_label}) — Click to edit").into();
+            rows = rows.child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(10.0))
+                    .rounded_full()
+                    .bg(c.muted_bg.opacity(0.32))
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("stats-month-span-{ix}").into()))
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(relative(left_frac))
+                            .w(relative(width_frac))
+                            .rounded_full()
+                            .bg(color.opacity(0.82))
+                            .hover(move |s| s.bg(color))
+                            .cursor_pointer()
+                            .tooltip(text_tip(tip_text.clone()))
+                            .on_click(move |_, window, cx| {
+                                crate::open_playtime_dialog(edit_id.clone(), window, cx);
+                            }),
+                    ),
+            );
+            legend_items = legend_items.child(
+                row_mid(0.375)
+                    .id(ElementId::Name(format!("stats-month-span-leg-{ix}").into()))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(color.opacity(0.38))
+                    .bg(color.opacity(0.10))
+                    .hover(move |s| s.bg(color.opacity(0.22)).border_color(color))
+                    .cursor_pointer()
+                    .text_xs()
+                    .text_color(c.fg)
+                    .on_click(move |_, window, cx| {
+                        crate::open_playtime_dialog(edit_id_leg.clone(), window, cx);
+                    })
+                    .child(dot(0.45, color))
+                    .child(trunc(title).max_w(rems(10.0)).font_medium())
+                    .child(
+                        div()
+                            .text_color(c.muted)
+                            .child(format!("{duration_label} · {span_label}")),
+                    ),
+            );
+        }
+        v_flex()
+            .w_full()
+            .gap_2()
+            .pt_1()
+            .child(
+                row_mid(0.375)
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(c.muted)
+                    .child(Icon::new(IconName::CalendarDays).xsmall())
+                    .child("Monthly & multi-month logged playtime"),
+            )
+            .child(rows)
+            .child(legend_items)
+            .into_any_element()
+    }
+
     fn render_top_games(
         &self,
         o: &Overview,
@@ -605,6 +762,7 @@ impl StatsView {
             linear_color_stop(c.secondary.opacity(0.68), 1.),
         );
         let id = g.id.clone();
+        let edit_id = g.id.clone();
         div()
             .id(ElementId::Name(format!("stats-top:{}", g.id.key()).into()))
             .keyboard_focusable(cx)
@@ -645,7 +803,20 @@ impl StatsView {
                                     .child(Pill::neutral(share_pct.into()).mono())
                                     .when(g.new, |r| {
                                         r.child(chip(None, t("library.stats.top.new"), c.info))
-                                    }),
+                                    })
+                                    .child(
+                                        Button::new(ElementId::Name(
+                                            format!("stats-top-edit:{}", g.id.key()).into(),
+                                        ))
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Clock)
+                                        .label("Edit time")
+                                        .on_click(move |_, window, cx| {
+                                            cx.stop_propagation();
+                                            crate::open_playtime_dialog(edit_id.clone(), window, cx);
+                                        }),
+                                    ),
                             )
                             .child(
                                 div()
@@ -701,7 +872,22 @@ impl StatsView {
                         .flex_shrink_0(),
                 ))
                 .child(trunc(info.title.clone()).text_sm().font_semibold())
-                .child(mono_xs(text::duration(g.seconds), c.muted, cx).truncate())
+                .child(between(
+                    mono_xs(text::duration(g.seconds), c.muted, cx).truncate(),
+                    Button::new(ElementId::Name(
+                        format!("stats-rank-edit:{}", g.id.key()).into(),
+                    ))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Pencil)
+                    .on_click({
+                        let edit_id = g.id.clone();
+                        move |_, window, cx| {
+                            cx.stop_propagation();
+                            crate::open_playtime_dialog(edit_id.clone(), window, cx);
+                        }
+                    }),
+                ))
                 .child(progress_bar(
                     share,
                     0.22,

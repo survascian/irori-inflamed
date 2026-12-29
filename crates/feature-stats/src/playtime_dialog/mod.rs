@@ -9,7 +9,7 @@ mod tests;
 
 use std::rc::Rc;
 
-use chrono::Local;
+use chrono::{Datelike as _, Local, NaiveDate};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -28,6 +28,10 @@ use parse::{
     ManualPrecision, convert_date_input, default_date_input, format_date_input, parse_duration,
     parse_manual_date, parse_positive_duration,
 };
+
+pub(crate) fn short_month_name(month: u32) -> &'static str {
+    parse::short_month(month)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum DialogTab {
@@ -63,7 +67,7 @@ pub fn open_playtime_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         icon: Some((IconName::Clock, PillTone::Primary)),
         ..ModalShellSpec::new(
             t_args("library.playtime_edit.title", &[("title", &title)]),
-            31.0,
+            34.0,
         )
     };
     open_modal_shell(
@@ -85,6 +89,11 @@ pub(crate) struct PlaytimeDialog {
     minutes: Entity<InputState>,
     invalid_total: bool,
     precision: ManualPrecision,
+    cal_year: i32,
+    cal_month: u32,
+    range_start: (i32, u32),
+    range_end: (i32, u32),
+    picking_range_end: bool,
     date_input: Entity<InputState>,
     log_hours: Entity<InputState>,
     log_minutes: Entity<InputState>,
@@ -163,6 +172,15 @@ impl PlaytimeDialog {
             minutes,
             invalid_total: false,
             precision: ManualPrecision::Day,
+            cal_year: today.year(),
+            cal_month: today.month(),
+            range_start: if today.month() == 1 {
+                (today.year() - 1, 12)
+            } else {
+                (today.year(), today.month() - 1)
+            },
+            range_end: (today.year(), today.month()),
+            picking_range_end: false,
             date_input,
             log_hours,
             log_minutes,
@@ -255,11 +273,102 @@ impl PlaytimeDialog {
         let placeholder = match precision {
             ManualPrecision::Day => "YYYY-MM-DD",
             ManualPrecision::Month => "YYYY-MM",
+            ManualPrecision::MonthRange => "YYYY-MM..YYYY-MM",
         };
+        if let Some(parsed) = parse_manual_date(precision, &next) {
+            match parsed {
+                ManualSessionDate::Day(d) => {
+                    self.cal_year = d.year();
+                    self.cal_month = d.month();
+                }
+                ManualSessionDate::Month { year, month } => {
+                    self.cal_year = year;
+                    self.cal_month = month;
+                }
+                ManualSessionDate::MonthRange {
+                    start_year,
+                    start_month,
+                    end_year,
+                    end_month,
+                } => {
+                    self.cal_year = start_year;
+                    self.cal_month = start_month;
+                    self.range_start = (start_year, start_month);
+                    self.range_end = (end_year, end_month);
+                    self.picking_range_end = false;
+                }
+            }
+        }
         self.date_input.update(cx, |state, cx| {
             state.set_placeholder(placeholder, window, cx);
             state.set_value(next, window, cx);
         });
+        cx.notify();
+    }
+
+    pub(super) fn pick_calendar_day(
+        &mut self,
+        day: NaiveDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.cal_year = day.year();
+        self.cal_month = day.month();
+        self.invalid_log = false;
+        let text = day.format("%Y-%m-%d").to_string();
+        self.date_input
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+        cx.notify();
+    }
+
+    pub(super) fn pick_calendar_month(
+        &mut self,
+        year: i32,
+        month: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.invalid_log = false;
+        if self.precision == ManualPrecision::MonthRange {
+            if !self.picking_range_end {
+                self.range_start = (year, month);
+                if self.range_end < self.range_start {
+                    self.range_end = (year, month);
+                }
+                self.picking_range_end = true;
+            } else {
+                if (year, month) < self.range_start {
+                    self.range_end = self.range_start;
+                    self.range_start = (year, month);
+                } else {
+                    self.range_end = (year, month);
+                }
+                self.picking_range_end = false;
+            }
+            let (sy, sm) = self.range_start;
+            let (ey, em) = self.range_end;
+            let text = format!("{sy:04}-{sm:02}..{ey:04}-{em:02}");
+            self.date_input
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+        } else {
+            self.cal_year = year;
+            self.cal_month = month;
+            let text = format!("{year:04}-{month:02}");
+            self.date_input
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn step_cal_month(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let total = self.cal_year * 12 + (self.cal_month as i32 - 1) + delta;
+        self.cal_year = total.div_euclid(12);
+        self.cal_month = (total.rem_euclid(12) + 1) as u32;
+        cx.notify();
+    }
+
+    pub(super) fn step_cal_year(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.cal_year = (self.cal_year + delta).clamp(1970, 2100);
         cx.notify();
     }
 
@@ -270,8 +379,29 @@ impl PlaytimeDialog {
         cx: &mut Context<Self>,
     ) {
         let precision = match entry.date {
-            ManualSessionDate::Day(_) => ManualPrecision::Day,
-            ManualSessionDate::Month { .. } => ManualPrecision::Month,
+            ManualSessionDate::Day(d) => {
+                self.cal_year = d.year();
+                self.cal_month = d.month();
+                ManualPrecision::Day
+            }
+            ManualSessionDate::Month { year, month } => {
+                self.cal_year = year;
+                self.cal_month = month;
+                ManualPrecision::Month
+            }
+            ManualSessionDate::MonthRange {
+                start_year,
+                start_month,
+                end_year,
+                end_month,
+            } => {
+                self.cal_year = start_year;
+                self.cal_month = start_month;
+                self.range_start = (start_year, start_month);
+                self.range_end = (end_year, end_month);
+                self.picking_range_end = false;
+                ManualPrecision::MonthRange
+            }
         };
         self.precision = precision;
         self.editing_id = Some(entry.id.clone());
@@ -280,6 +410,7 @@ impl PlaytimeDialog {
         let placeholder = match precision {
             ManualPrecision::Day => "YYYY-MM-DD",
             ManualPrecision::Month => "YYYY-MM",
+            ManualPrecision::MonthRange => "YYYY-MM..YYYY-MM",
         };
         let mins = entry.seconds / 60;
         self.date_input.update(cx, |s, cx| {

@@ -305,6 +305,7 @@ fn body(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
         })
         .collect();
     let id = s.id.clone();
+    let edit_id = s.id.clone();
     v_flex()
         .w_full()
         .gap_4()
@@ -328,18 +329,34 @@ fn body(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
             )
         })
         .child(
-            div().w_full().pt_1().child(
-                Button::new("stats-sheet-open-game")
-                    .primary()
-                    .rounded_full()
-                    .w_full()
-                    .icon(IconName::Gamepad2)
-                    .label(t("library.stats.sheet.open_game"))
-                    .on_click(move |_, window, cx| {
-                        window.close_sheet(cx);
-                        navigate(Route::Game(id.clone()), cx)
-                    }),
-            ),
+            h_flex()
+                .w_full()
+                .gap_2()
+                .pt_1()
+                .child(
+                    Button::new("stats-sheet-edit-time")
+                        .outline()
+                        .rounded_full()
+                        .flex_1()
+                        .icon(IconName::Clock)
+                        .label("Edit time")
+                        .on_click(move |_, window, cx| {
+                            window.close_sheet(cx);
+                            crate::open_playtime_dialog(edit_id.clone(), window, cx);
+                        }),
+                )
+                .child(
+                    Button::new("stats-sheet-open-game")
+                        .primary()
+                        .rounded_full()
+                        .flex_1()
+                        .icon(IconName::Gamepad2)
+                        .label(t("library.stats.sheet.open_game"))
+                        .on_click(move |_, window, cx| {
+                            window.close_sheet(cx);
+                            navigate(Route::Game(id.clone()), cx)
+                        }),
+                ),
         )
         .into_any_element()
 }

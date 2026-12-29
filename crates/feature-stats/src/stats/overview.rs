@@ -3,11 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike as _, Days, NaiveDate};
 use irori_core::GameId;
 use irori_core::game::PlaytimeRecord;
 
-use super::model::{History, change_percent, current_streak, game_id, longest_streak};
+use super::model::{
+    History, MonthSpanEntry, change_percent, current_streak, game_id, longest_streak,
+};
 use super::period::{Period, Span, Unit};
 
 pub const CHART_GAMES: usize = 5;
@@ -74,6 +76,8 @@ pub struct Overview {
     pub chart: Chart,
     /// Seconds from month-precision manual entries excluded from daily bars.
     pub month_only_seconds: u64,
+    /// Month and multi-month manual playtime spans overlapping this period.
+    pub month_spans: Vec<MonthSpanEntry>,
     pub parallel: Option<Parallel>,
     pub comeback: Option<Comeback>,
 }
@@ -193,6 +197,23 @@ pub fn compute(
     } else {
         0
     };
+    let period_first_month = period.start.with_day(1).unwrap_or(period.start);
+    let last_day = end.checked_sub_days(Days::new(1)).unwrap_or(period.start);
+    let period_last_month = last_day.with_day(1).unwrap_or(last_day);
+    let month_spans: Vec<MonthSpanEntry> = if allow_month_only {
+        history
+            .month_spans
+            .iter()
+            .filter(|ms| {
+                is_game(&ms.game)
+                    && ms.end_month >= period_first_month
+                    && ms.start_month <= period_last_month
+            })
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
     Overview {
         period,
         seconds,
@@ -204,6 +225,7 @@ pub fn compute(
         sessions: sessions.iter().filter(|p| p.is_start).count(),
         chart: chart(&sessions, period, &games, today),
         month_only_seconds,
+        month_spans,
         parallel: parallel(&sessions, period, &games, today),
         comeback: comeback(history, period, &is_game, today),
         games,

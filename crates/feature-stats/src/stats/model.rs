@@ -7,6 +7,25 @@ use irori_core::game::PlaytimeRecord;
 use irori_core::{GameId, Runner};
 use irori_services::{PlayStatus, Session, SessionPrecision, UserData};
 
+fn collect_months(start: NaiveDate, end: NaiveDate) -> Vec<NaiveDate> {
+    let mut out = Vec::new();
+    let mut y = start.year();
+    let mut m = start.month();
+    let end_ym = (end.year(), end.month());
+    while (y, m) <= end_ym && out.len() < 120 {
+        if let Some(d) = NaiveDate::from_ymd_opt(y, m, 1) {
+            out.push(d);
+        }
+        if m == 12 {
+            y += 1;
+            m = 1;
+        } else {
+            m += 1;
+        }
+    }
+    out
+}
+
 pub const PLAYED_DAY_SECONDS: u64 = 60;
 const MAX_SPREAD_SECONDS: u64 = 3 * 24 * 3600;
 
@@ -34,9 +53,23 @@ impl Played {
     }
 }
 
+/// A month-precision or multi-month manual playtime span (e.g. `66h` over
+/// `Jul 2026 – Aug 2026`), rendered as a horizontal ribbon beneath Activity charts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthSpanEntry {
+    pub game: GameId,
+    /// First day of the inclusive start month (`YYYY-MM-01`).
+    pub start_month: NaiveDate,
+    /// First day of the inclusive end month (`YYYY-MM-01`).
+    pub end_month: NaiveDate,
+    /// Total logged seconds across the entire span.
+    pub total_seconds: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
     pub sessions: Vec<Played>,
+    pub month_spans: Vec<MonthSpanEntry>,
     pub first_session: HashMap<GameId, NaiveDate>,
     pub last_session: HashMap<GameId, NaiveDate>,
     pub played_days: BTreeSet<NaiveDate>,
@@ -48,6 +81,7 @@ impl History {
         start_of: impl Fn(&Session) -> Option<NaiveDateTime>,
     ) -> Self {
         let mut list = Vec::with_capacity(sessions.len());
+        let mut month_spans = Vec::new();
         for s in sessions {
             if s.crashed {
                 continue;
@@ -61,21 +95,58 @@ impl History {
                 else {
                     continue;
                 };
-                let day = if s.precision == SessionPrecision::Month {
-                    raw_day.with_day(1).unwrap_or(raw_day)
+                if s.precision == SessionPrecision::Month {
+                    let start_month = raw_day.with_day(1).unwrap_or(raw_day);
+                    let end_month = s
+                        .end_month
+                        .as_deref()
+                        .and_then(|em| {
+                            let (ys, ms) = em.trim().split_once('-')?;
+                            let y = ys.parse::<i32>().ok()?;
+                            let m = ms.parse::<u32>().ok()?;
+                            NaiveDate::from_ymd_opt(y, m, 1)
+                        })
+                        .filter(|em| *em >= start_month)
+                        .unwrap_or(start_month);
+                    month_spans.push(MonthSpanEntry {
+                        game: game.clone(),
+                        start_month,
+                        end_month,
+                        total_seconds: s.seconds,
+                    });
+                    // Distribute seconds evenly across every month in start_month..=end_month
+                    // so monthly and yearly totals stay accurate without spiking day 1.
+                    let months = collect_months(start_month, end_month);
+                    let count = months.len().max(1) as u64;
+                    let base = s.seconds / count;
+                    let rem = s.seconds % count;
+                    for (ix, m_day) in months.into_iter().enumerate() {
+                        let share = base + u64::from((ix as u64) < rem);
+                        if share > 0 {
+                            list.push(Played {
+                                day: m_day,
+                                hour: 0,
+                                game: game.clone(),
+                                seconds: share,
+                                session_seconds: 0,
+                                is_start: false,
+                                manual: s.manual,
+                                precision: SessionPrecision::Month,
+                            });
+                        }
+                    }
                 } else {
-                    raw_day
-                };
-                list.push(Played {
-                    day,
-                    hour: 0,
-                    game,
-                    seconds: s.seconds,
-                    session_seconds: 0,
-                    is_start: false,
-                    manual: s.manual,
-                    precision: s.precision,
-                });
+                    list.push(Played {
+                        day: raw_day,
+                        hour: 0,
+                        game,
+                        seconds: s.seconds,
+                        session_seconds: 0,
+                        is_start: false,
+                        manual: s.manual,
+                        precision: s.precision,
+                    });
+                }
             } else if let Some(start) = start_of(&s) {
                 split_session(start, game, s.seconds, &mut list);
             }
@@ -100,6 +171,7 @@ impl History {
             .collect();
         Self {
             sessions: list,
+            month_spans,
             first_session,
             last_session,
             played_days,

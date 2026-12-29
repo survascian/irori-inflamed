@@ -24,6 +24,13 @@ pub enum ManualSessionDate {
     Day(NaiveDate),
     /// Calendar month without a specific day (`YYYY-MM`, `month` in `1..=12`).
     Month { year: i32, month: u32 },
+    /// Inclusive multi-month span (`start_year-start_month` ..= `end_year-end_month`).
+    MonthRange {
+        start_year: i32,
+        start_month: u32,
+        end_year: i32,
+        end_month: u32,
+    },
 }
 
 impl ManualSessionDate {
@@ -31,7 +38,7 @@ impl ManualSessionDate {
     pub fn precision(self) -> SessionPrecision {
         match self {
             Self::Day(_) => SessionPrecision::Day,
-            Self::Month { .. } => SessionPrecision::Month,
+            Self::Month { .. } | Self::MonthRange { .. } => SessionPrecision::Month,
         }
     }
 
@@ -39,7 +46,27 @@ impl ManualSessionDate {
     pub fn representative_date(self) -> Option<NaiveDate> {
         match self {
             Self::Day(d) => Some(d),
-            Self::Month { year, month } => NaiveDate::from_ymd_opt(year, month, 1),
+            Self::Month { year, month }
+            | Self::MonthRange {
+                start_year: year,
+                start_month: month,
+                ..
+            } => NaiveDate::from_ymd_opt(year, month, 1),
+        }
+    }
+
+    /// Optional inclusive end month (`YYYY-MM`) for multi-month spans.
+    pub fn end_month_str(self) -> Option<String> {
+        match self {
+            Self::MonthRange {
+                start_year,
+                start_month,
+                end_year,
+                end_month,
+            } if (end_year, end_month) > (start_year, start_month) => {
+                Some(format!("{end_year:04}-{end_month:02}"))
+            }
+            _ => None,
         }
     }
 
@@ -50,6 +77,20 @@ impl ManualSessionDate {
         };
         if !(MIN_YEAR..=MAX_YEAR).contains(&date.year()) {
             bail!("Manual playtime year must be between {MIN_YEAR} and {MAX_YEAR}");
+        }
+        if let Self::MonthRange {
+            start_year,
+            start_month,
+            end_year,
+            end_month,
+        } = self
+        {
+            if !(MIN_YEAR..=MAX_YEAR).contains(&end_year) || !(1..=12).contains(&end_month) {
+                bail!("Manual playtime end month is out of range");
+            }
+            if (end_year, end_month) < (start_year, start_month) {
+                bail!("End month cannot be before start month");
+            }
         }
         Ok(format!(
             "{:04}-{:02}-{:02}T12:00:00Z",
@@ -63,13 +104,33 @@ impl ManualSessionDate {
     pub fn from_session(session: &Session) -> Option<Self> {
         let date = parse_calendar_date(&session.started)?;
         match session.precision {
-            SessionPrecision::Month => Some(Self::Month {
-                year: date.year(),
-                month: date.month(),
-            }),
+            SessionPrecision::Month => {
+                if let Some(end_str) = session.end_month.as_deref()
+                    && let Some((ey, em)) = parse_year_month(end_str)
+                    && (ey, em) > (date.year(), date.month())
+                {
+                    return Some(Self::MonthRange {
+                        start_year: date.year(),
+                        start_month: date.month(),
+                        end_year: ey,
+                        end_month: em,
+                    });
+                }
+                Some(Self::Month {
+                    year: date.year(),
+                    month: date.month(),
+                })
+            }
             SessionPrecision::Day | SessionPrecision::Exact => Some(Self::Day(date)),
         }
     }
+}
+
+fn parse_year_month(raw: &str) -> Option<(i32, u32)> {
+    let (y_s, m_s) = raw.trim().split_once('-')?;
+    let y = y_s.parse::<i32>().ok()?;
+    let m = m_s.parse::<u32>().ok()?;
+    ((MIN_YEAR..=MAX_YEAR).contains(&y) && (1..=12).contains(&m)).then_some((y, m))
 }
 
 /// One user-logged manual playtime entry stored in `sessions.jsonl`.
@@ -218,6 +279,7 @@ impl Svc {
             manual: true,
             precision: date.precision(),
             manual_id: Some(manual_id.clone()),
+            end_month: date.end_month_str(),
         };
 
         let _playtime = self.sync().playtime_guard();
@@ -269,6 +331,7 @@ impl Svc {
             manual: true,
             precision: date.precision(),
             manual_id: Some(next_id.clone()),
+            end_month: date.end_month_str(),
         });
         sort_sessions(&mut list);
         sessions::replace_all(&list)?;

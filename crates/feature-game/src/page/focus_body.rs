@@ -214,14 +214,14 @@ impl GamePage {
             .to_string();
 
         let pt_id = self.id.clone();
-        let edit = ghost_icon_btn(
-            "bento-edit-playtime",
-            IconName::Pencil,
-            t("game.menu.edit_playtime"),
-        )
-        .on_click(move |_, w, cx| {
-            crate::playtime_edit::open_playtime_dialog(pt_id.clone(), w, cx);
-        });
+        let edit = gpui_kit::component::button::Button::new("bento-edit-playtime")
+            .outline()
+            .xsmall()
+            .icon(IconName::Clock)
+            .label("Edit time")
+            .on_click(move |_, w, cx| {
+                crate::playtime_edit::open_playtime_dialog(pt_id.clone(), w, cx);
+            });
 
         let capsules = h_flex()
             .w_full()

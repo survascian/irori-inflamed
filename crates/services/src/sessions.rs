@@ -58,6 +58,10 @@ pub struct Session {
     /// Stable identifier for manual entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual_id: Option<String>,
+    /// Optional inclusive end month (`YYYY-MM`) for multi-month manual spans
+    /// (e.g. `"2026-08"` when `started` is `"2026-07-01T12:00:00Z"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_month: Option<String>,
 }
 
 fn file() -> PathBuf {
