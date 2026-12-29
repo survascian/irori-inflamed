@@ -355,6 +355,44 @@ pub async fn search_games(query: &str) -> anyhow::Result<Vec<BackloggdGameMatch>
         .collect())
 }
 
+/// Search Backloggd's live catalog via `/search/results.turbo_stream` to get
+/// full game results with IGDB cover posters (falling back to `autocomplete.json`).
+pub async fn search_games_with_covers(query: &str) -> anyhow::Result<Vec<BackloggdProfileGame>> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let client = http_client()?;
+    if let Ok(resp) = client
+        .get("https://backloggd.com/search/results.turbo_stream")
+        .query(&[("page", "1"), ("query", trimmed), ("type", "games")])
+        .header(
+            reqwest::header::ACCEPT,
+            "text/vnd.turbo-stream.html, text/html",
+        )
+        .send()
+        .await
+        && resp.status().is_success()
+        && let Ok(html) = resp.text().await
+    {
+        let cards = parse_game_cards(&html, 12);
+        if !cards.is_empty() {
+            return Ok(cards);
+        }
+    }
+    let fallback = search_games(trimmed).await?;
+    Ok(fallback
+        .into_iter()
+        .map(|m| BackloggdProfileGame {
+            game_id: Some(m.id),
+            slug: m.slug,
+            title: m.title,
+            cover_url: String::new(),
+            rating_half_stars: None,
+        })
+        .collect())
+}
+
 /// Fetch the exact release platforms listed on a game's Backloggd page
 /// (`https://backloggd.com/games/{slug}/`).
 pub async fn fetch_game_platforms(slug: &str) -> anyhow::Result<Vec<String>> {
@@ -833,6 +871,428 @@ pub async fn sync_entry_to_backloggd(id: &GameId, entry: &BackloggdEntry) -> Syn
             post_resp.status()
         ))
     }
+}
+
+/// A game card parsed from a Backloggd profile or library tab (`Played`,
+/// `Playing`, `Backlog`, `Wishlist`, `Favorites`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackloggdProfileGame {
+    pub game_id: Option<u64>,
+    pub slug: String,
+    pub title: String,
+    pub cover_url: String,
+    /// `1..=10` half-stars from `data-rating` on Played cards, if rated.
+    pub rating_half_stars: Option<u8>,
+}
+
+/// A review card parsed from a Backloggd profile or `/reviews/` page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackloggdProfileReview {
+    pub game_id: Option<u64>,
+    pub slug: String,
+    pub title: String,
+    pub cover_url: String,
+    /// `0..=10` half-stars (0 = unrated).
+    pub rating_half_stars: u8,
+    pub status: String,
+    pub reviewed_date: String,
+    pub body: String,
+}
+
+/// Complete Backloggd profile overview fetched from `https://backloggd.com/u/{username}/`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BackloggdProfile {
+    pub username: String,
+    pub avatar_url: Option<String>,
+    pub total_played: String,
+    pub played_this_year: String,
+    pub total_backlog: String,
+    /// Rating histogram heights `0.0..=100.0` for half-stars `0.5..=5.0` (10 buckets).
+    pub rating_bars: [f32; 10],
+    pub favorites: Vec<BackloggdProfileGame>,
+    pub recent_reviews: Vec<BackloggdProfileReview>,
+}
+
+/// Which Backloggd library tab to fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackloggdShelf {
+    Played,
+    Playing,
+    Backlog,
+    Wishlist,
+}
+
+impl BackloggdShelf {
+    pub fn path_segment(self) -> &'static str {
+        match self {
+            Self::Played => "played",
+            Self::Playing => "playing",
+            Self::Backlog => "backlog",
+            Self::Wishlist => "wishlist",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Played => "Played",
+            Self::Playing => "Playing",
+            Self::Backlog => "Backlog",
+            Self::Wishlist => "Wishlist",
+        }
+    }
+}
+
+fn html_unescape(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+}
+
+fn extract_quoted_attr(tag: &str, attr_eq_quote: &str) -> Option<String> {
+    let idx = tag.find(attr_eq_quote)?;
+    let rest = tag.get(idx + attr_eq_quote.len()..)?;
+    let end = rest.find('"')?;
+    rest.get(..end).map(html_unescape)
+}
+
+fn parse_game_cards(html: &str, max_items: usize) -> Vec<BackloggdProfileGame> {
+    const MARKER: &str = "game-cover";
+    let mut out = Vec::new();
+    let mut rest = html;
+    while out.len() < max_items {
+        let Some(pos) = rest.find(MARKER) else {
+            break;
+        };
+        let Some(after) = rest.get(pos + MARKER.len()..) else {
+            break;
+        };
+        rest = after;
+        let window_end = rest.len().min(900);
+        let Some(slice) = rest.get(..window_end) else {
+            break;
+        };
+        let game_id = extract_quoted_attr(slice, "game_id=\"")
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        let rating_half_stars = extract_quoted_attr(slice, "data-rating=\"")
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .filter(|r| (1..=10).contains(r));
+        let slug = extract_quoted_attr(slice, "href=\"/games/")
+            .map(|s| s.trim_matches('/').to_owned())
+            .unwrap_or_default();
+        let cover_url = extract_quoted_attr(slice, "data-src=\"")
+            .or_else(|| extract_quoted_attr(slice, "src=\""))
+            .unwrap_or_default();
+        let title = extract_quoted_attr(slice, "alt=\"").unwrap_or_default();
+        if !slug.is_empty()
+            && !title.is_empty()
+            && !out
+                .iter()
+                .any(|g: &BackloggdProfileGame| g.slug.eq_ignore_ascii_case(&slug))
+        {
+            out.push(BackloggdProfileGame {
+                game_id,
+                slug,
+                title,
+                cover_url,
+                rating_half_stars,
+            });
+        }
+    }
+    out
+}
+
+fn parse_reviews(html: &str, max_items: usize) -> Vec<BackloggdProfileReview> {
+    const MARKER: &str = "review-card\">";
+    let mut out = Vec::new();
+    let mut rest = html;
+    while out.len() < max_items {
+        let Some(pos) = rest.find(MARKER) else {
+            break;
+        };
+        let Some(after) = rest.get(pos + MARKER.len()..) else {
+            break;
+        };
+        rest = after;
+        let next_card = rest.find(MARKER).unwrap_or(rest.len()).min(4500);
+        let Some(slice) = rest.get(..next_card) else {
+            break;
+        };
+        let game_id = extract_quoted_attr(slice, "game_id=\"")
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        let slug = extract_quoted_attr(slice, "href=\"/games/")
+            .map(|s| s.trim_matches('/').to_owned())
+            .unwrap_or_default();
+        let cover_url = extract_quoted_attr(slice, "data-src=\"")
+            .or_else(|| extract_quoted_attr(slice, "src=\""))
+            .unwrap_or_default();
+        let title = extract_quoted_attr(slice, "alt=\"").unwrap_or_default();
+
+        let rating_half_stars = slice
+            .find("stars-top\" style=\"width:")
+            .and_then(|i| slice.get(i + 24..))
+            .and_then(|s| s.split('%').next())
+            .and_then(|n| n.trim().parse::<f32>().ok())
+            .map(|pct| (pct / 10.0).round().clamp(0.0, 10.0) as u8)
+            .unwrap_or(0);
+
+        let status = slice
+            .find("play-type-bkg ")
+            .and_then(|i| slice.get(i + 14..))
+            .and_then(|s| s.split('"').next())
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+
+        let reviewed_date = slice
+            .find("<time ")
+            .and_then(|i| slice.get(i..))
+            .and_then(|s| {
+                let gt = s.find('>')?;
+                let after = s.get(gt + 1..)?;
+                let end = after.find("</time>")?;
+                after.get(..end).map(|t| html_unescape(t).trim().to_owned())
+            })
+            .unwrap_or_default();
+
+        let body = slice
+            .find("review-body")
+            .and_then(|i| slice.get(i..))
+            .and_then(|s| s.find('>').and_then(|g| s.get(g + 1..)))
+            .map(|s| {
+                let end = s
+                    .find("review-bottom-bar")
+                    .or_else(|| s.find("</div>"))
+                    .unwrap_or(s.len())
+                    .min(1800);
+                let raw = s.get(..end).unwrap_or("");
+                html_unescape(&strip_html_tags(raw))
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+
+        if !slug.is_empty() && !title.is_empty() {
+            out.push(BackloggdProfileReview {
+                game_id,
+                slug,
+                title,
+                cover_url,
+                rating_half_stars,
+                status,
+                reviewed_date,
+                body,
+            });
+        }
+    }
+    out
+}
+
+/// Detect the currently signed-in Backloggd username from the session cookie.
+pub async fn detect_signed_in_username() -> anyhow::Result<Option<String>> {
+    let Some(cookie) = load_session_cookie() else {
+        return Ok(None);
+    };
+    let client = http_client()?;
+    let resp = client
+        .get("https://backloggd.com/")
+        .header(reqwest::header::COOKIE, format!("_backloggd_session={cookie}"))
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("Backloggd returned HTTP {}", resp.status());
+    }
+    let html = resp.text().await?;
+    if !html.contains("/users/sign_out") {
+        return Ok(None);
+    }
+    if let Some(pos) = html.find("href=\"/u/")
+        && let Some(rest) = html.get(pos + 9..)
+        && let Some(end) = rest.find('/')
+        && let Some(user) = rest.get(..end)
+        && !user.is_empty()
+    {
+        return Ok(Some(user.to_owned()));
+    }
+    Ok(None)
+}
+
+/// Fetch a Backloggd user's profile overview (avatar, stats, rating histogram,
+/// favorite games, and recent reviews).
+pub async fn fetch_profile(username: &str) -> anyhow::Result<BackloggdProfile> {
+    let user = username.trim().trim_matches('/');
+    if user.is_empty() {
+        anyhow::bail!("Missing Backloggd username");
+    }
+    let client = http_client()?;
+    let mut req = client
+        .get(format!("https://backloggd.com/u/{user}/"))
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml");
+    if let Some(cookie) = load_session_cookie() {
+        req = req.header(reqwest::header::COOKIE, format!("_backloggd_session={cookie}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("Backloggd profile returned HTTP {}", resp.status());
+    }
+    let html = resp.text().await?;
+
+    let avatar_url = html
+        .find("backloggd-avatars.b-cdn.net/")
+        .and_then(|i| {
+            let start = html.get(..i)?.rfind('"')?;
+            let after = html.get(start + 1..)?;
+            let end = after.find('"')?;
+            after.get(..end).map(str::to_owned)
+        });
+
+    let mut stats_nums: Vec<String> = Vec::new();
+    if let Some(pos) = html.find("id=\"profile-stats\"")
+        && let Some(mut slice) = html.get(pos..html.len().min(pos + 2400))
+    {
+        while stats_nums.len() < 3 {
+            let Some(h1) = slice.find("<h1>") else {
+                break;
+            };
+            let Some(after) = slice.get(h1 + 4..) else {
+                break;
+            };
+            let Some(end) = after.find("</h1>") else {
+                break;
+            };
+            if let Some(val) = after.get(..end) {
+                let cleaned = val.trim().trim_start_matches('0');
+                stats_nums.push(if cleaned.is_empty() {
+                    "0".to_owned()
+                } else {
+                    cleaned.to_owned()
+                });
+            }
+            slice = after.get(end + 5..).unwrap_or("");
+        }
+    }
+
+    let mut rating_bars = [0.0f32; 10];
+    for idx in 1usize..=10usize {
+        let needle = format!("/games/played/rating:{idx}/");
+        if let Some(pos) = html.find(&needle)
+            && let Some(slice) = html.get(pos..html.len().min(pos + 220))
+            && let Some(hi) = slice.find("height:")
+            && let Some(after) = slice.get(hi + 7..)
+            && let Some(pct_str) = after.split('%').next()
+            && let Ok(pct) = pct_str.trim().parse::<f32>()
+        {
+            rating_bars[idx - 1] = pct.clamp(0.0, 100.0);
+        }
+    }
+
+    let favorites = html
+        .find("id=\"profile-favorites\"")
+        .and_then(|pos| {
+            let end = html
+                .get(pos..)
+                .and_then(|s| s.find("id=\"profile-stats\""))
+                .map(|rel| pos + rel)
+                .unwrap_or((pos + 12_000).min(html.len()));
+            html.get(pos..end)
+        })
+        .map(|slice| parse_game_cards(slice, 10))
+        .unwrap_or_default();
+
+    let recent_reviews = parse_reviews(&html, 12);
+
+    Ok(BackloggdProfile {
+        username: user.to_owned(),
+        avatar_url,
+        total_played: stats_nums.first().cloned().unwrap_or_else(|| "0".into()),
+        played_this_year: stats_nums.get(1).cloned().unwrap_or_else(|| "0".into()),
+        total_backlog: stats_nums.get(2).cloned().unwrap_or_else(|| "0".into()),
+        rating_bars,
+        favorites,
+        recent_reviews,
+    })
+}
+
+/// Fetch a Backloggd user's shelf (`Played`, `Playing`, `Backlog`, or `Wishlist`).
+pub async fn fetch_profile_shelf(
+    username: &str,
+    shelf: BackloggdShelf,
+) -> anyhow::Result<Vec<BackloggdProfileGame>> {
+    let user = username.trim().trim_matches('/');
+    if user.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!(
+        "https://backloggd.com/u/{user}/games/{}/",
+        shelf.path_segment()
+    );
+    let client = http_client()?;
+    let mut req = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml");
+    if let Some(cookie) = load_session_cookie() {
+        req = req.header(reqwest::header::COOKIE, format!("_backloggd_session={cookie}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("Backloggd {} returned HTTP {}", shelf.label(), resp.status());
+    }
+    let html = resp.text().await?;
+    Ok(parse_game_cards(&html, 48))
+}
+
+/// Fetch all reviews written by `username` from `https://backloggd.com/u/{username}/reviews/`.
+pub async fn fetch_profile_reviews(username: &str) -> anyhow::Result<Vec<BackloggdProfileReview>> {
+    let user = username.trim().trim_matches('/');
+    if user.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!("https://backloggd.com/u/{user}/reviews/");
+    let client = http_client()?;
+    let mut req = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml");
+    if let Some(cookie) = load_session_cookie() {
+        req = req.header(reqwest::header::COOKIE, format!("_backloggd_session={cookie}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("Backloggd reviews returned HTTP {}", resp.status());
+    }
+    let html = resp.text().await?;
+    Ok(parse_reviews(&html, 30))
+}
+
+/// Launch Backloggd in Irori's built-in persistent-login WebView browser
+/// (`--sign-in-window --store`) so the user can view 100% of backloggd.com
+/// without leaving Irori.
+pub fn open_full_backloggd_webview(url: &str) -> anyhow::Result<()> {
+    let exe = std::env::current_exe()?;
+    let profile_dir = store_dir().join("webview-profile");
+    std::fs::create_dir_all(&profile_dir)?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--sign-in-window")
+        .arg("--store")
+        .arg("--url")
+        .arg(url)
+        .arg("--title")
+        .arg("Backloggd")
+        .arg("--profile")
+        .arg(profile_dir)
+        .arg("--allow-hosts")
+        .arg("backloggd.com,www.backloggd.com");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _child = cmd.spawn()?;
+    Ok(())
 }
 
 #[cfg(test)]

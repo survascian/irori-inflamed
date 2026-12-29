@@ -25,6 +25,8 @@ pub enum Route {
     Stores,
     /// Play time per week, store and game, and streaks.
     Stats,
+    /// Native Backloggd profile, shelves, reviews, and full-site WebView hub.
+    Backloggd,
     /// A year's play told as full-window stories; `None` opens the year
     /// the review picks (see the stats page).
     YearInReview(Option<i32>),
@@ -45,6 +47,7 @@ impl Route {
             }
             Route::Stores => "stores",
             Route::Stats | Route::YearInReview(_) => "stats",
+            Route::Backloggd => "backloggd",
             Route::BigPicture => "big-picture",
             Route::Onboarding => "onboarding",
         }

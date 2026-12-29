@@ -263,6 +263,14 @@ impl AppShell {
                 Route::Stats,
                 None,
             ),
+            (
+                "nav-backloggd",
+                gpui_kit::SharedString::from("Backloggd"),
+                IconName::Star,
+                no_addon && section == "backloggd",
+                Route::Backloggd,
+                None,
+            ),
         ];
         let addon_rows: Vec<AnyElement> = addon_pages
             .iter()
