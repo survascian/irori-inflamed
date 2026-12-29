@@ -216,6 +216,14 @@ fn append_organize_items(
                 irori_ui::backloggd::open_backloggd_dialog(bl_id.clone(), window, cx);
             }),
     );
+    let tr_id = id.clone();
+    menu = menu.item(
+        PopupMenuItem::new("Choose preview trailer…")
+            .icon(Icon::new(IconName::Film))
+            .on_click(move |_, window, cx| {
+                irori_ui::trailer_picker::open_trailer_picker_dialog(tr_id.clone(), window, cx);
+            }),
+    );
     let col_view = view.clone();
     let col_game = game.clone();
     let collections_label = if collection_count > 0 {

@@ -389,6 +389,109 @@ pub async fn resolve_search_trailer(title: &str, quality: u32) -> Result<Resolve
     Ok(stream)
 }
 
+/// One YouTube search result returned by `yt-dlp --flat-playlist`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YoutubeSearchHit {
+    pub id: String,
+    pub title: String,
+    pub channel: String,
+    pub duration: String,
+}
+
+/// Extract an 11-character YouTube video ID from a URL or bare ID string.
+pub fn extract_youtube_id(input: &str) -> Option<String> {
+    let s = input.trim();
+    if is_valid_video_id(s) {
+        return Some(s.to_owned());
+    }
+    if let Some(after) = s.split("youtu.be/").nth(1) {
+        let id = after.split(['?', '&', '#', '/']).next().unwrap_or("");
+        if is_valid_video_id(id) {
+            return Some(id.to_owned());
+        }
+    }
+    for marker in ["v=", "/embed/", "/shorts/", "/live/"] {
+        if let Some(after) = s.split(marker).nth(1) {
+            let id = after.split(['?', '&', '#', '/']).next().unwrap_or("");
+            if is_valid_video_id(id) {
+                return Some(id.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Search YouTube for up to `limit` trailer candidates using `yt-dlp --flat-playlist`.
+pub async fn search_youtube_trailers(query: &str, limit: usize) -> Result<Vec<YoutubeSearchHit>> {
+    let clean = query.trim();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some((program, on_host)) = locate().await else {
+        return Err(YtDlpError::NotInstalled.into());
+    };
+    let count = limit.clamp(1, 10);
+    let search = format!("ytsearch{count}:{clean}");
+    let args = [
+        "--flat-playlist",
+        "--no-warnings",
+        "--ignore-config",
+        "--print",
+        "%(id)s\t%(title)s\t%(channel)s\t%(duration_string)s",
+        "--",
+        search.as_str(),
+    ];
+    let spec = CommandSpec::new(&program).args(args);
+    let spec = if on_host {
+        host::tied_command(spec)
+    } else {
+        spec
+    };
+    let cancel = CancellationToken::new();
+    let opts = RunOptions {
+        cancel: Some(cancel.clone()),
+        capture_limit: Some(64 * 1024),
+        ..RunOptions::default()
+    };
+    let out = match tokio::time::timeout(RESOLVE_TIMEOUT, process::run(&spec, opts)).await {
+        Ok(Ok(res)) => res,
+        Ok(Err(e)) => return Err(YtDlpError::ResolveFailed(format!("{e:#}")).into()),
+        Err(_) => {
+            cancel.cancel();
+            return Err(YtDlpError::ResolveFailed("yt-dlp search timed out".into()).into());
+        }
+    };
+    if !out.success() {
+        return Ok(Vec::new());
+    }
+    let mut hits = Vec::new();
+    for line in out.stdout.lines() {
+        let mut parts = line.splitn(4, '\t');
+        let id = parts.next().unwrap_or("").trim();
+        let title = parts.next().unwrap_or("").trim();
+        let channel = parts.next().unwrap_or("").trim();
+        let duration = parts.next().unwrap_or("").trim();
+        if !is_valid_video_id(id) || title.is_empty() {
+            continue;
+        }
+        hits.push(YoutubeSearchHit {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            channel: if channel == "NA" {
+                String::new()
+            } else {
+                channel.to_owned()
+            },
+            duration: if duration == "NA" {
+                String::new()
+            } else {
+                duration.to_owned()
+            },
+        });
+    }
+    Ok(hits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

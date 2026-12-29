@@ -91,6 +91,7 @@ mod sleep_watch;
 pub mod smart_categories;
 mod status;
 pub mod steam_launch_compose;
+pub mod custom_trailers;
 mod steam_link;
 mod steam_overlay;
 pub mod steam_reception;

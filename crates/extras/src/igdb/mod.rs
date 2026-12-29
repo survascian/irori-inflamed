@@ -320,6 +320,16 @@ impl Client {
         )
         .await
     }
+
+    /// Official `(video_id, name)` pairs for IGDB game `game_id` via `/game_videos`.
+    pub async fn game_videos_named(&self, game_id: u64) -> Result<Vec<(String, String)>> {
+        self.query(
+            "game_videos",
+            &model::game_videos_query(game_id),
+            model::parse_game_videos_named,
+        )
+        .await
+    }
 }
 
 /// Which library game to find.

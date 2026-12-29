@@ -427,6 +427,13 @@ pub(crate) fn game_videos_query(game_id: u64) -> String {
 }
 
 pub(crate) fn parse_game_videos(body: &[u8]) -> serde_json::Result<Vec<String>> {
+    Ok(parse_game_videos_named(body)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
+}
+
+pub(crate) fn parse_game_videos_named(body: &[u8]) -> serde_json::Result<Vec<(String, String)>> {
     #[derive(Deserialize, Default)]
     #[serde(default)]
     struct RawVideo {
@@ -440,14 +447,16 @@ pub(crate) fn parse_game_videos(body: &[u8]) -> serde_json::Result<Vec<String>> 
         let Some(id) = v.video_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) else {
             continue;
         };
-        let is_trailer = v
+        let name = v
             .name
-            .as_deref()
-            .is_some_and(|n| n.to_ascii_lowercase().contains("trailer"));
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Trailer".into());
+        let is_trailer = name.to_ascii_lowercase().contains("trailer");
         if is_trailer {
-            trailers.push(id);
+            trailers.push((id, name));
         } else {
-            others.push(id);
+            others.push((id, name));
         }
     }
     trailers.extend(others);

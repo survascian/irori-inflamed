@@ -58,7 +58,13 @@ enum CacheEntry {
 
 fn url_cache() -> &'static Mutex<HashMap<GameId, CacheEntry>> {
     static CACHE: OnceLock<Mutex<HashMap<GameId, CacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    static LAST_REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let rev = irori_services::custom_trailers::revision();
+    if LAST_REV.swap(rev, std::sync::atomic::Ordering::Relaxed) != rev {
+        cache.lock().clear();
+    }
+    cache
 }
 
 /// True once a non-empty remote trailer URL has been resolved into the cache.

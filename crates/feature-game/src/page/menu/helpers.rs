@@ -229,6 +229,14 @@ pub(super) fn push_common_edit_items(
                 irori_ui::backloggd::open_backloggd_dialog(bl_id.clone(), window, cx);
             }),
     );
+    let tr_id = (**id).clone();
+    b.push(
+        PopupMenuItem::new("Choose preview trailer…")
+            .icon(gpui_kit::component::Icon::new(IconName::Film))
+            .on_click(move |_, window, cx| {
+                irori_ui::trailer_picker::open_trailer_picker_dialog(tr_id.clone(), window, cx);
+            }),
+    );
     b.push_owned(
         include_links,
         "game.menu.links",

@@ -931,12 +931,23 @@ impl Backend {
     }
 
     /// Resolve a preview trailer `(video_url, optional_audio_url)` for any game:
-    /// tries Steam store trailers first, then falls back to IGDB official
-    /// trailer YouTube IDs (or `yt-dlp` YouTube trailer search) for non-Steam
-    /// games such as Nintendo/Switch, PS2, Riot, Xbox, Epic, or manual entries.
+    /// checks user-selected custom trailers first, then Steam store trailers,
+    /// then IGDB official trailer YouTube IDs or `yt-dlp` YouTube trailer search.
     pub async fn preview_trailer_stream(&self, id: &GameId) -> Option<(String, Option<String>)> {
         if self.working_offline() {
             return None;
+        }
+        // 0. User-picked custom trailer (from Desktop "Choose preview trailer…").
+        if let Some(custom) = crate::custom_trailers::load_custom_trailer(&id.key()) {
+            if let Some(url) = custom.direct_url.filter(|u| u.starts_with("https://")) {
+                return Some((url, None));
+            }
+            if let Some(vid) = custom.youtube_id {
+                self.ensure_ytdlp_for_trailer().await;
+                if let Ok(stream) = irori_media_hls::ytdlp::resolve_quality(&vid, 720).await {
+                    return Some((stream.video_url, stream.audio_url));
+                }
+            }
         }
         if let Some(url) = self.preview_trailer_url_with_lookup(id, true).await {
             return Some((url, None));
@@ -945,20 +956,8 @@ impl Backend {
         if game.title.trim().is_empty() {
             return None;
         }
-        // Ensure yt-dlp is installed (auto-install once into Irori's tools dir if missing).
-        if !irori_media_hls::ytdlp::is_available().await {
-            static INSTALL_LOCK: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
-            let _ = INSTALL_LOCK
-                .get_or_init(|| async {
-                    let cancel = irori_core::process::CancellationToken::new();
-                    if let Err(e) = self.install_ytdlp(cancel).await {
-                        tracing::debug!("auto-installing yt-dlp for trailer fallback: {e:#}");
-                    }
-                })
-                .await;
-            if !irori_media_hls::ytdlp::is_available().await {
-                return None;
-            }
+        if !self.ensure_ytdlp_for_trailer().await {
+            return None;
         }
         // 1. Try IGDB official game videos if IGDB is enabled & matches.
         if let Some(client) = self.igdb_enabled_client().await
@@ -976,6 +975,44 @@ impl Backend {
             return Some((stream.video_url, stream.audio_url));
         }
         None
+    }
+
+    async fn ensure_ytdlp_for_trailer(&self) -> bool {
+        if irori_media_hls::ytdlp::is_available().await {
+            return true;
+        }
+        static INSTALL_LOCK: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+        let _ = INSTALL_LOCK
+            .get_or_init(|| async {
+                let cancel = irori_core::process::CancellationToken::new();
+                if let Err(e) = self.install_ytdlp(cancel).await {
+                    tracing::debug!("auto-installing yt-dlp for trailer fallback: {e:#}");
+                }
+            })
+            .await;
+        irori_media_hls::ytdlp::is_available().await
+    }
+
+    /// Return `(name, url)` pairs for a Steam app's cached store trailers.
+    pub(crate) async fn steam_page_videos(
+        &self,
+        app: u32,
+        language: &str,
+    ) -> Result<Option<Vec<(String, String)>>> {
+        let Some(page) = self.steam_page(app, language).await? else {
+            return Ok(None);
+        };
+        let list = page
+            .videos
+            .into_iter()
+            .filter(|v| {
+                v.url.starts_with("https://")
+                    && !v.url.contains("youtube.com")
+                    && !v.url.contains("youtu.be")
+            })
+            .map(|v| (v.name, v.url))
+            .collect();
+        Ok(Some(list))
     }
 
     /// Variant of [`Self::preview_trailer_url`] for unfocused neighbor prefetch
