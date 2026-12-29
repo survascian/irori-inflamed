@@ -21,8 +21,8 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_services::backloggd::{
     self, BackloggdEntry, BackloggdGameMatch, BackloggdOwnership, BackloggdPlayStatus, PLATFORMS,
-    PLAYED_ON_EXTRAS, SyncOutcome, delete_entry, find_exact_match, format_for_clipboard,
-    load_entry, load_session_cookie, save_entry, save_session_cookie,
+    PLAYED_ON_EXTRAS, RemoteLogData, SyncOutcome, delete_entry, find_exact_match,
+    format_for_clipboard, load_entry, load_session_cookie, save_entry, save_session_cookie,
 };
 
 use crate::components::{art_img, physical_width};
@@ -77,6 +77,7 @@ pub fn open_backloggd_dialog_for_game(
             modal.view = ModalView::Editor;
             modal.search_busy = false;
             modal.fetch_platforms(cx);
+            modal.check_existing_log(cx);
         }
         modal
     });
@@ -93,6 +94,7 @@ pub fn open_backloggd_dialog_for_game(
 enum ModalView {
     Searching,
     PickGame,
+    ChooseAction,
     Editor,
 }
 
@@ -203,6 +205,9 @@ struct BackloggdModal {
     linked: bool,
     signing_in: bool,
     saving: bool,
+    remote_log: Option<RemoteLogData>,
+    playthrough_id: Option<i64>,
+    force_new_playthrough: bool,
     feedback: Option<(bool, SharedString)>,
     _subs: Vec<Subscription>,
 }
@@ -334,6 +339,9 @@ impl BackloggdModal {
             linked: load_session_cookie().is_some(),
             signing_in: false,
             saving: false,
+            remote_log: None,
+            playthrough_id: entry.playthrough_id,
+            force_new_playthrough: false,
             feedback: None,
             _subs: vec![search_sub],
         };
@@ -342,8 +350,114 @@ impl BackloggdModal {
             modal.run_search(library_title, true, cx);
         } else {
             modal.fetch_platforms(cx);
+            modal.check_existing_log(cx);
         }
         modal
+    }
+
+    fn check_existing_log(&mut self, cx: &mut Context<Self>) {
+        if !self.linked {
+            return;
+        }
+        let Some(gid) = self.game_id else {
+            return;
+        };
+        let task = run_infallible(cx, async move { backloggd::fetch_existing_log(gid).await });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Ok(Some(remote))) = res
+                    && !remote.playthroughs.is_empty()
+                {
+                    this.remote_log = Some(remote);
+                    this.view = ModalView::ChooseAction;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn apply_remote_playthrough(
+        &mut self,
+        idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(remote) = self.remote_log.clone() else {
+            self.view = ModalView::Editor;
+            cx.notify();
+            return;
+        };
+        self.play_status = remote.play_status;
+        self.playing = remote.playing;
+        self.backlog = remote.backlog;
+        self.wishlist = remote.wishlist;
+        self.liked = remote.liked;
+        if let Some(pt) = remote.playthroughs.get(idx) {
+            self.playthrough_id = Some(pt.id);
+            self.force_new_playthrough = false;
+            self.rating_half_stars = pt.rating_half_stars.or(remote.rating_half_stars);
+            self.spoilers = pt.spoilers;
+            self.mastered = pt.mastered;
+            self.replay = pt.replay;
+            self.platform = pt.platform.clone();
+            self.played_on = pt.played_on.clone();
+            self.ownership = pt.ownership;
+            self.started_on = pt.started_on.clone();
+            self.finished_on = pt.finished_on.clone();
+            self.add_times = !pt.hours_played.is_empty() || !pt.hours_to_finish.is_empty();
+            if let Ok(d) = NaiveDate::parse_from_str(
+                if !pt.finished_on.is_empty() {
+                    pt.finished_on.trim()
+                } else {
+                    pt.started_on.trim()
+                },
+                "%Y-%m-%d",
+            ) {
+                self.cal_year = d.year();
+                self.cal_month = d.month();
+            }
+            let rev = pt.review.clone();
+            let hp = pt.hours_played.clone();
+            let hf = pt.hours_to_finish.clone();
+            self.review_input.update(cx, |st, cx| {
+                st.set_value(rev, window, cx);
+            });
+            self.hours_played_input.update(cx, |st, cx| {
+                st.set_value(hp, window, cx);
+            });
+            self.hours_finish_input.update(cx, |st, cx| {
+                st.set_value(hf, window, cx);
+            });
+        }
+        self.view = ModalView::Editor;
+        self.feedback = None;
+        cx.notify();
+    }
+
+    fn start_new_playthrough(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.playthrough_id = None;
+        self.force_new_playthrough = true;
+        self.rating_half_stars = None;
+        self.mastered = false;
+        self.replay = true;
+        self.spoilers = false;
+        self.started_on.clear();
+        self.finished_on = Local::now().date_naive().format("%Y-%m-%d").to_string();
+        self.add_times = false;
+        self.review_input.update(cx, |st, cx| {
+            st.set_value("", window, cx);
+        });
+        self.hours_played_input.update(cx, |st, cx| {
+            st.set_value("", window, cx);
+        });
+        self.hours_finish_input.update(cx, |st, cx| {
+            st.set_value("", window, cx);
+        });
+        self.view = ModalView::Editor;
+        self.feedback = None;
+        cx.notify();
     }
 
     fn fetch_platforms(&mut self, cx: &mut Context<Self>) {
@@ -431,9 +545,13 @@ impl BackloggdModal {
         self.matched_title = m.title;
         self.matched_year = m.year;
         self.release_platforms.clear();
+        self.remote_log = None;
+        self.playthrough_id = None;
+        self.force_new_playthrough = false;
         self.view = ModalView::Editor;
         self.feedback = None;
         self.fetch_platforms(cx);
+        self.check_existing_log(cx);
         cx.notify();
     }
 
@@ -462,6 +580,8 @@ impl BackloggdModal {
             review: self.review_input.read(cx).value().to_string(),
             spoilers: self.spoilers,
             synced_at: None,
+            playthrough_id: self.playthrough_id,
+            force_new_playthrough: self.force_new_playthrough,
         }
     }
 
@@ -2093,11 +2213,206 @@ impl BackloggdModal {
                                     .primary()
                                     .small()
                                     .disabled(self.saving)
-                                    .label("Create Log")
+                                    .label(if self.playthrough_id.is_some() {
+                                        "Save Changes"
+                                    } else {
+                                        "Create Log"
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.create_log(cx);
                                     })),
                             ),
+                    ),
+            )
+    }
+    fn render_choose_action(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let muted = theme.muted_foreground;
+        let border = theme.border.opacity(0.6);
+        let gold = theme.warning;
+        let display_title = if self.matched_title.is_empty() {
+            self.library_title.clone()
+        } else {
+            self.matched_title.clone()
+        };
+        let poster = self
+            .cover_url
+            .as_deref()
+            .and_then(|url| art_img(url, physical_width(rems(4.5), window), false, cx))
+            .map(|img| {
+                div()
+                    .w(rems(4.0))
+                    .h(rems(5.4))
+                    .flex_shrink_0()
+                    .rounded(theme.radius)
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(border)
+                    .child(img.size_full().object_fit(ObjectFit::Cover))
+            });
+
+        let mut list = v_flex().gap_2p5();
+        if let Some(remote) = self.remote_log.clone() {
+            for (idx, pt) in remote.playthroughs.iter().enumerate() {
+                let date_label = match (pt.started_on.trim(), pt.finished_on.trim()) {
+                    ("", "") => String::new(),
+                    (s, "") => format!("Started {s}"),
+                    ("", f) => format!("Finished {f}"),
+                    (s, f) if s == f => f.to_owned(),
+                    (s, f) => format!("{s} → {f}"),
+                };
+                let snippet = if pt.review.trim().is_empty() {
+                    "No written review".to_owned()
+                } else {
+                    let clean = pt.review.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if clean.chars().count() > 140 {
+                        let cut: String = clean.chars().take(140).collect();
+                        format!("{cut}…")
+                    } else {
+                        clean
+                    }
+                };
+                let stars = pt
+                    .rating_half_stars
+                    .or(remote.rating_half_stars)
+                    .map(|h| {
+                        let full = usize::from(h / 2);
+                        let half = h % 2 == 1;
+                        let mut s = "★".repeat(full);
+                        if half {
+                            s.push('½');
+                        }
+                        s
+                    })
+                    .unwrap_or_default();
+
+                list = list.child(
+                    h_flex()
+                        .id(SharedString::from(format!("bl-existing-pt-{idx}")))
+                        .justify_between()
+                        .items_center()
+                        .gap_3()
+                        .p_3()
+                        .rounded(theme.radius)
+                        .border_1()
+                        .border_color(border)
+                        .bg(theme.secondary.opacity(0.3))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .items_center()
+                                        .flex_wrap()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_bold()
+                                                .text_color(theme.foreground)
+                                                .child(remote.play_status.label()),
+                                        )
+                                        .when(!stars.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_bold()
+                                                    .text_color(gold)
+                                                    .child(stars),
+                                            )
+                                        })
+                                        .when(pt.mastered, |d| {
+                                            d.child(
+                                                Icon::new(IconName::Trophy)
+                                                    .small()
+                                                    .text_color(gold),
+                                            )
+                                        })
+                                        .when(!date_label.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(date_label),
+                                            )
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(snippet),
+                                ),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("bl-edit-pt-{idx}")))
+                                .primary()
+                                .small()
+                                .label("View / Edit")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.apply_remote_playthrough(idx, window, cx);
+                                })),
+                        ),
+                );
+            }
+        }
+
+        v_flex()
+            .id("backloggd-choose-action")
+            .gap_4()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .when_some(poster, |d, p| d.child(p))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_bold()
+                                    .text_color(theme.foreground)
+                                    .child(display_title),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child("You already have a log for this game on Backloggd. Edit an existing log or create a new playthrough:"),
+                            ),
+                    ),
+            )
+            .child(list)
+            .child(
+                h_flex()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(border)
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        Button::new("bl-choose-cancel")
+                            .ghost()
+                            .small()
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("bl-choose-new")
+                            .outline()
+                            .small()
+                            .label("+ Create New Review / Log")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.start_new_playthrough(window, cx);
+                            })),
                     ),
             )
     }
@@ -2109,6 +2424,7 @@ impl Render for BackloggdModal {
             ModalView::Searching | ModalView::PickGame => {
                 self.render_picker(cx).into_any_element()
             }
+            ModalView::ChooseAction => self.render_choose_action(window, cx).into_any_element(),
             ModalView::Editor => self.render_editor(window, cx).into_any_element(),
         }
     }
