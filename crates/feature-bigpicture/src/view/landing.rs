@@ -18,6 +18,7 @@ use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui::models;
 
+use super::glyphs::glyph;
 use super::home::InfoStyle;
 use super::{BigPictureView, Colors, Tab};
 use crate::layout::Metrics;
@@ -124,12 +125,18 @@ impl BigPictureView {
         let action = main_action(state);
         let details_id = game.id();
         let trailer_on = self.spotlight_trailer_on;
+        // Show controller-aware button glyphs (e.g. X/A/Y on Xbox, □/✕/△ on PS)
+        // ONLY when a physical controller is currently connected.
+        let connected_kind = irori_ui::gamepad::model(cx)
+            .and_then(|p| p.read(cx).primary().map(|i| i.kind));
 
         let pill_btn = |id: &'static str,
                         ix: usize,
                         primary: bool,
                         icon: IconName,
-                        label: SharedString| {
+                        shortcut: GamepadInput,
+                        label: SharedString,
+                        cx: &App| {
             let focused = focused_ix == ix;
             let bg = if primary {
                 c.ring
@@ -139,6 +146,7 @@ impl BigPictureView {
                 c.foreground.opacity(0.12)
             };
             let fg = if primary { c.background } else { c.foreground };
+            let btn_glyph = connected_kind.map(|k| glyph(shortcut, Some(k), c, cx));
             h_flex()
                 .id(id)
                 .role(Role::Button)
@@ -161,6 +169,7 @@ impl BigPictureView {
                 .font_semibold()
                 .text_sm()
                 .when(focused, |d| d.shadow_md())
+                .when_some(btn_glyph, |d, g| d.child(g))
                 .child(Icon::new(icon).small().text_color(fg))
                 .child(label)
         };
@@ -174,7 +183,9 @@ impl BigPictureView {
             } else {
                 IconName::Download
             },
+            GamepadInput::Alt,
             action.label(),
+            cx,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
             this.spotlight_actions_ix = Some(0);
@@ -187,7 +198,9 @@ impl BigPictureView {
             1,
             false,
             IconName::Info,
+            GamepadInput::Confirm,
             t("bigpicture.hint.details"),
+            cx,
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.spotlight_actions_ix = Some(1);
@@ -202,13 +215,15 @@ impl BigPictureView {
             if trailer_on {
                 IconName::Square
             } else {
-                IconName::Film
+                IconName::Video
             },
+            GamepadInput::Search,
             if trailer_on {
                 SharedString::from("Stop Trailer")
             } else {
                 SharedString::from("Trailer")
             },
+            cx,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
             this.spotlight_actions_ix = Some(2);
@@ -311,6 +326,11 @@ impl BigPictureView {
                 },
                 GamepadInput::Alt => {
                     self.quick_action(window, cx);
+                }
+                GamepadInput::Search => {
+                    self.spotlight_actions_ix = Some(2);
+                    self.spotlight_trailer_on = !self.spotlight_trailer_on;
+                    cx.notify();
                 }
                 _ => {}
             }
