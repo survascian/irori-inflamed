@@ -66,18 +66,20 @@ pub fn live_playing_label(id: &GameId, cx: &App) -> SharedString {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
+    Spotlight,
     Home,
     Library,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 2] = [Tab::Home, Tab::Library];
+    pub const ALL: [Tab; 3] = [Tab::Spotlight, Tab::Home, Tab::Library];
 
     pub fn label(self) -> SharedString {
-        t(match self {
-            Tab::Home => "bigpicture.tab.home",
-            Tab::Library => "bigpicture.tab.library",
-        })
+        match self {
+            Tab::Spotlight => SharedString::from("Spotlight"),
+            Tab::Home => t("bigpicture.tab.home"),
+            Tab::Library => t("bigpicture.tab.library"),
+        }
     }
 }
 

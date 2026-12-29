@@ -395,3 +395,84 @@ pub fn logo_box_size(base_h: f32, max_w: f32, aspect: Option<f32>) -> (f32, f32)
     };
     (h.clamp(base_h * 0.5, base_h * 2.8), w)
 }
+
+fn spotlight_source_file() -> std::path::PathBuf {
+    irori_core::Paths::get()
+        .config
+        .join("bigpicture")
+        .join("spotlight-source.txt")
+}
+
+static SPOTLIGHT_SOURCE_CACHE: std::sync::OnceLock<parking_lot::Mutex<Option<String>>> =
+    std::sync::OnceLock::new();
+
+/// Current Spotlight landing pool key: `"all"`, `"installed"`, or `"collection:<name>"`.
+pub fn spotlight_source_key() -> String {
+    let cell = SPOTLIGHT_SOURCE_CACHE.get_or_init(|| parking_lot::Mutex::new(None));
+    let mut guard = cell.lock();
+    if let Some(ref cached) = *guard {
+        return cached.clone();
+    }
+    let loaded = std::fs::read_to_string(spotlight_source_file())
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "all".into());
+    *guard = Some(loaded.clone());
+    loaded
+}
+
+fn set_spotlight_source_key(key: String) {
+    let cell = SPOTLIGHT_SOURCE_CACHE.get_or_init(|| parking_lot::Mutex::new(None));
+    *cell.lock() = Some(key.clone());
+    let path = spotlight_source_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, key);
+}
+
+fn spotlight_source_options(cx: &gpui_kit::App) -> Vec<(String, String)> {
+    let mut opts = vec![
+        ("all".to_owned(), "All games".to_owned()),
+        ("installed".to_owned(), "Installed".to_owned()),
+    ];
+    let user = &irori_ui::models(cx).library.read(cx).user;
+    for name in user.categories.keys() {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            opts.push((format!("collection:{name}"), trimmed.to_owned()));
+        }
+    }
+    opts
+}
+
+/// Human-readable label for the currently selected Spotlight landing pool.
+pub fn spotlight_source_label(cx: &gpui_kit::App) -> gpui_kit::SharedString {
+    let key = spotlight_source_key();
+    let opts = spotlight_source_options(cx);
+    opts.into_iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, label)| label)
+        .unwrap_or_else(|| "All games".to_owned())
+        .into()
+}
+
+/// Cycle the Spotlight landing pool (`All games` / `Installed` / user collections).
+pub fn step_spotlight_source(delta: i32, wrap: bool, cx: &gpui_kit::App) -> String {
+    let opts = spotlight_source_options(cx);
+    if opts.is_empty() {
+        return "all".into();
+    }
+    let cur_key = spotlight_source_key();
+    let cur_ix = opts.iter().position(|(k, _)| *k == cur_key).unwrap_or(0) as i32;
+    let len = opts.len() as i32;
+    let next_ix = if wrap {
+        (cur_ix + delta).rem_euclid(len) as usize
+    } else {
+        (cur_ix + delta).clamp(0, len - 1) as usize
+    };
+    let next_key = opts[next_ix].0.clone();
+    set_spotlight_source_key(next_key.clone());
+    next_key
+}

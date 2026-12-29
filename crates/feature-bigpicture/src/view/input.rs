@@ -189,6 +189,7 @@ impl BigPictureView {
             );
         } else {
             match self.tab {
+                Tab::Spotlight => self.spotlight_input(input, window, cx),
                 Tab::Home => self.home_input(input, window, cx),
                 Tab::Library => self.library_input(input, window, cx),
             }
@@ -779,6 +780,7 @@ impl BigPictureView {
             WheelView::Rows
         } else {
             match self.tab {
+                Tab::Spotlight => WheelView::Rows,
                 Tab::Home => WheelView::Home(self.look.layout()),
                 Tab::Library => WheelView::Grid,
             }

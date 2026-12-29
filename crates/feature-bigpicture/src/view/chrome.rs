@@ -72,8 +72,9 @@ impl BigPictureView {
     fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
         let current = self.tab == tab;
         let tab_ix = match tab {
-            Tab::Home => 0,
-            Tab::Library => 1,
+            Tab::Spotlight => 0,
+            Tab::Home => 1,
+            Tab::Library => 2,
         };
         let focused = self.tab == Tab::Home
             && self.page.is_none()
@@ -81,6 +82,7 @@ impl BigPictureView {
             && self.home_focus == super::HomeFocus::HeaderBar(tab_ix);
         v_flex()
             .id(match tab {
+                Tab::Spotlight => "bp-tab-spotlight",
                 Tab::Home => "bp-tab-home",
                 Tab::Library => "bp-tab-library",
             })
@@ -120,7 +122,7 @@ impl BigPictureView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.page = None;
                 if this.tab == tab && tab == Tab::Home {
-                    this.home_focus = super::HomeFocus::HeaderBar(0);
+                    this.home_focus = super::HomeFocus::HeaderBar(1);
                     cx.notify();
                 } else {
                     this.set_tab(tab, cx);
@@ -316,7 +318,7 @@ impl BigPictureView {
         let crumbs = self.top_bar_crumbs(has_hero_top_tabs, cx);
         let title_clamp = if has_hero_top_tabs { 13.0 } else { 16.0 };
 
-        let bar_h = if self.tab == Tab::Home && self.page.is_none() {
+        let bar_h = if matches!(self.tab, Tab::Spotlight | Tab::Home) && self.page.is_none() {
             (metrics.top_bar - 0.75).max(3.4)
         } else {
             metrics.top_bar

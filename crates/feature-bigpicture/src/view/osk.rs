@@ -68,6 +68,7 @@ impl BigPictureView {
             return self.log_filter.osk.map(|o| (OskTarget::LogFilter, o));
         }
         match self.tab {
+            Tab::Spotlight => None,
             Tab::Home => self.home_search.osk.map(|o| (OskTarget::Home, o)),
             Tab::Library => self.library.osk.map(|o| (OskTarget::Library, o)),
         }

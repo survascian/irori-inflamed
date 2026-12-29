@@ -146,6 +146,7 @@ impl BigPictureView {
         }
         out.push(one(Search, "bigpicture.hint.search"));
         match self.tab {
+            Tab::Spotlight => {}
             Tab::Home if on_shelf_rail || on_header_bar => out.push(back()),
             Tab::Home if !self.home_search.query.is_empty() => {
                 out.push(one(Back, "bigpicture.osk.clear"));

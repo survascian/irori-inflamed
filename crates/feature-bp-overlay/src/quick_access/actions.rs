@@ -393,6 +393,10 @@ impl QuickAccessDrawer {
                 irori_ui_bigpicture::look::step_logo_boost(1, true);
                 cx.notify();
             }
+            QuickRow::SpotlightSource => {
+                irori_ui_bigpicture::look::step_spotlight_source(1, true, cx);
+                cx.notify();
+            }
             QuickRow::BackgroundMute
             | QuickRow::BackgroundFps
             | QuickRow::BackgroundPause
@@ -686,6 +690,10 @@ impl QuickAccessDrawer {
             }
             QuickRow::LogoBoost => {
                 irori_ui_bigpicture::look::step_logo_boost(step as i32, false);
+                cx.notify();
+            }
+            QuickRow::SpotlightSource => {
+                irori_ui_bigpicture::look::step_spotlight_source(step as i32, false, cx);
                 cx.notify();
             }
             QuickRow::Menu(MenuItem::Sounds(_))

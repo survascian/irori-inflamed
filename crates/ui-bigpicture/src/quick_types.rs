@@ -163,6 +163,8 @@ pub enum QuickRow {
     RefreshLibrary,
     /// Customize subpage: smart clearlogo scale percentage (`60%..=200%`).
     LogoBoost,
+    /// Customize subpage: Spotlight landing game pool (`All games` / `Installed` / custom collection).
+    SpotlightSource,
 }
 
 impl QuickRow {
@@ -180,6 +182,7 @@ impl QuickRow {
                 | Self::Menu(MenuItem::InterfaceSize(_))
                 | Self::LaunchSplash
                 | Self::LogoBoost
+                | Self::SpotlightSource
                 | Self::AmbientScope
                 | Self::AmbientDelay
                 | Self::AmbientPreviewVolume

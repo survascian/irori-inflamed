@@ -31,6 +31,7 @@ mod idle;
 mod input;
 mod install_sheet;
 mod intro;
+mod landing;
 mod launch_splash;
 mod library;
 mod log;
@@ -396,6 +397,11 @@ pub struct BigPictureView {
     home_desc_task: Option<Task<()>>,
     /// Debounced, cancellable trailer URL lookup for the focused dashboard game.
     trailer_lookup_task: Option<Task<()>>,
+    /// Neutral Netflix-style Spotlight landing game + auto-rotation state.
+    spotlight_game: Option<Arc<GameInfo>>,
+    spotlight_source_key: String,
+    spotlight_salt: u64,
+    _spotlight_task: Task<()>,
     /// Preview generation for which trailer cinema mode hid the dashboard UI,
     /// so we animate it smoothly back in when the trailer loops or input arrives.
     cinema_hid_gen: Option<u64>,
@@ -591,6 +597,27 @@ impl BigPictureView {
                 }
             }
         });
+        let spotlight_task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(landing::SPOTLIGHT_CYCLE_INTERVAL)
+                    .await;
+                let keep = this.update(cx, |this, cx| {
+                    if this.tab == Tab::Spotlight
+                        && this.page.is_none()
+                        && this.overlay.is_none()
+                        && !this.idle.showing
+                        && this.welcome.is_none()
+                    {
+                        this.pick_next_spotlight(cx);
+                        cx.notify();
+                    }
+                });
+                if keep.is_err() {
+                    break;
+                }
+            }
+        });
 
         focus.focus(window, cx);
         let look = Look::from_app(&m.settings.read(cx).app);
@@ -601,7 +628,7 @@ impl BigPictureView {
         let mut this = Self {
             focus,
             look,
-            tab: Tab::Home,
+            tab: Tab::Spotlight,
             page: None,
             show_log: false,
             log: None,
@@ -668,6 +695,10 @@ impl BigPictureView {
             home_descriptions: std::collections::HashMap::new(),
             home_desc_task: None,
             trailer_lookup_task: None,
+            spotlight_game: None,
+            spotlight_source_key: irori_ui_bigpicture::look::spotlight_source_key(),
+            spotlight_salt: 0,
+            _spotlight_task: spotlight_task,
             cinema_hid_gen: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),
@@ -830,6 +861,7 @@ impl BigPictureView {
     /// The focused cover of the current tab.
     fn tab_game(&self) -> Option<&Arc<GameInfo>> {
         match self.tab {
+            Tab::Spotlight => self.spotlight_game.as_ref(),
             Tab::Home => {
                 let (row, col) = self.home_focused()?;
                 self.home_games(row).get(col)
@@ -1076,6 +1108,9 @@ impl BigPictureView {
                 .unwrap_or(0);
         }
 
+        if self.spotlight_game.is_none() {
+            self.pick_next_spotlight(cx);
+        }
         if self.hero.is_none() {
             self.hero = self.focused_game().cloned();
             self.ensure_home_description(cx);
@@ -1247,6 +1282,7 @@ impl Render for BigPictureView {
             context
         } else {
             let tab = match self.tab {
+                Tab::Spotlight => self.render_spotlight_landing(c, metrics, window, cx),
                 Tab::Home => self.render_home_layout(c, metrics, window, cx),
                 Tab::Library => self.render_library(c, metrics, window, cx),
             };
@@ -1319,9 +1355,10 @@ impl Render for BigPictureView {
                 (None, false)
             }
         };
-        let hide_showcase_footer = self.tab == Tab::Home
-            && self.page.is_none()
-            && self.look.layout() == crate::layout::HomeLayout::Showcase;
+        let hide_showcase_footer = self.page.is_none()
+            && (self.tab == Tab::Spotlight
+                || (self.tab == Tab::Home
+                    && self.look.layout() == crate::layout::HomeLayout::Showcase));
         let ui_shell = v_flex()
             .absolute()
             .inset_0()

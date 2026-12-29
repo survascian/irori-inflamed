@@ -618,6 +618,12 @@ impl QuickAccessDrawer {
                 gpui_kit::SharedString::from("Logo scale"),
                 A::Stepper(format!("{}%", irori_ui_bigpicture::look::logo_boost_pct()).into()),
             ),
+            QuickRow::SpotlightSource => spec(
+                "bp-qa-spotlight-source",
+                I::Sparkles,
+                gpui_kit::SharedString::from("Landing pool"),
+                A::Stepper(irori_ui_bigpicture::look::spotlight_source_label(cx)),
+            ),
             QuickRow::AmbientScope
             | QuickRow::AmbientPreviews
             | QuickRow::AmbientDelay

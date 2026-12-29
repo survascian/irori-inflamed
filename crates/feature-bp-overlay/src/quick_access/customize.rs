@@ -17,7 +17,12 @@ impl QuickAccessDrawer {
         }
         for &item in &snap.menu_items {
             if matches!(item, MenuItem::InterfaceSize(_)) {
-                rows.extend([QuickRow::Menu(item), QuickRow::LaunchSplash, QuickRow::LogoBoost]);
+                rows.extend([
+                    QuickRow::Menu(item),
+                    QuickRow::LaunchSplash,
+                    QuickRow::LogoBoost,
+                    QuickRow::SpotlightSource,
+                ]);
             }
         }
         rows.extend(Self::ambient_rows(snap, cx));

@@ -456,7 +456,7 @@ impl BigPictureView {
                 self.render_preview_backdrop(frame, reveal_gen, c, window, cx)
             })
         });
-        let is_home = self.tab == Tab::Home;
+        let is_home = matches!(self.tab, Tab::Spotlight | Tab::Home);
         let view = if is_home {
             BackdropViewKind::Home
         } else {

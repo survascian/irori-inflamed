@@ -267,6 +267,7 @@ impl BigPictureView {
 
     fn visible_shelf_game_ids(&self) -> [Option<GameId>; 6] {
         let (games, ix) = match self.tab {
+            Tab::Spotlight => return Default::default(),
             Tab::Home => {
                 let Some((row, col)) = self.home_focused() else {
                     return Default::default();
