@@ -52,6 +52,10 @@ pub(super) struct ActivePreview {
     pub(super) _pump: Option<Task<()>>,
     pub(super) generation: u64,
     pub(super) frames_shown: u64,
+    pub(super) first_visible_at: Option<Instant>,
+    pub(super) last_position: Duration,
+    pub(super) has_looped: bool,
+    pub(super) cinema_dismissed: bool,
 }
 
 /// Start a local video file and bridge its events to [`TrailerEvent`],
@@ -267,10 +271,43 @@ impl AmbientMediaController {
             .is_some_and(|p| p.id == *id && p.is_remote && p.frames_shown >= 30)
     }
 
-    /// Reset the 3-minute idle auto-stop timer while a preview is running.
+    /// Trailer cinema state `(generation, hide_ui)` for `id`: once the user
+    /// stays hovered on `id` for 12 s while the preview trailer is visible,
+    /// `hide_ui` becomes `true` so Big Picture can fade out its UI. When the
+    /// trailer finishes its first pass and loops (or the user gives input),
+    /// `hide_ui` flips back to `false`.
+    pub fn preview_cinema_state(&self, id: &GameId) -> Option<(u64, bool)> {
+        const CINEMA_HOVER_DELAY: Duration = Duration::from_secs(12);
+        let p = self.preview.as_ref()?;
+        if p.id != *id || p.frames_shown == 0 {
+            return None;
+        }
+        let hovered_long_enough = self
+            .focused_game_since
+            .as_ref()
+            .filter(|(fid, _)| fid == id)
+            .map(|(_, at)| at.elapsed() >= CINEMA_HOVER_DELAY)
+            .unwrap_or_else(|| {
+                p.first_visible_at
+                    .is_some_and(|at| at.elapsed() >= CINEMA_HOVER_DELAY)
+            });
+        let hide_ui = hovered_long_enough && !p.has_looped && !p.cinema_dismissed;
+        Some((p.generation, hide_ui))
+    }
+
+    /// Reset the 3-minute idle auto-stop timer while a preview is running,
+    /// and restore the UI immediately if trailer cinema mode had hidden it.
     pub(super) fn note_preview_activity(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = &self.preview {
+            let id = p.id.clone();
             let generation = p.generation;
+            let was_cinema = self
+                .preview_cinema_state(&id)
+                .is_some_and(|(_, hide)| hide);
+            if was_cinema && let Some(pm) = &mut self.preview {
+                pm.cinema_dismissed = true;
+                cx.notify();
+            }
             self.arm_preview_idle_timer(generation, cx);
         }
     }
@@ -382,6 +419,10 @@ impl AmbientMediaController {
             _pump: None,
             generation,
             frames_shown: 0,
+            first_visible_at: None,
+            last_position: Duration::ZERO,
+            has_looped: false,
+            cinema_dismissed: false,
         });
         self.arm_preview_idle_timer(generation, cx);
 
@@ -517,6 +558,17 @@ impl AmbientMediaController {
         p.retired = p.frame.replace(image);
         let should_notify = p.reveal_at.is_none_or(|at| Instant::now() >= at);
         if should_notify {
+            if p.frames_shown == 0 {
+                p.first_visible_at = Some(Instant::now());
+            }
+            // Detect when a trailer finishes its first pass and loops back to 0s.
+            if p.frames_shown > 30
+                && !p.has_looped
+                && frame.position + Duration::from_secs(2) < p.last_position
+            {
+                p.has_looped = true;
+            }
+            p.last_position = frame.position;
             p.frames_shown = p.frames_shown.saturating_add(1);
         }
         let win = self.preview_window;

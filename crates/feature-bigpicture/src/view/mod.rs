@@ -394,6 +394,9 @@ pub struct BigPictureView {
     /// Cached plain-text descriptions fetched via `extra_info` for dashboard focus.
     home_descriptions: std::collections::HashMap<GameId, Option<String>>,
     home_desc_task: Option<Task<()>>,
+    /// Preview generation for which trailer cinema mode hid the dashboard UI,
+    /// so we animate it smoothly back in when the trailer loops or input arrives.
+    cinema_hid_gen: Option<u64>,
     _clock_task: Task<()>,
     /// The idle screen and its timer.
     idle: idle::Idle,
@@ -662,6 +665,7 @@ impl BigPictureView {
             hero_task: None,
             home_descriptions: std::collections::HashMap::new(),
             home_desc_task: None,
+            cinema_hid_gen: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),
             intro: None,
@@ -1157,6 +1161,31 @@ impl Focusable for BigPictureView {
     }
 }
 
+impl BigPictureView {
+    /// Active trailer cinema mode state `(generation, hide_ui)` when resting on
+    /// a Home game whose widescreen backdrop trailer has played past the hover
+    /// threshold and hasn't looped yet.
+    pub(super) fn trailer_cinema_state(&self, cx: &App) -> Option<(u64, bool)> {
+        if self.tab != Tab::Home
+            || self.page.is_some()
+            || self.overlay.is_some()
+            || self.idle.showing
+            || self.welcome.is_some()
+            || self.look.editor.is_some()
+            || self.home_search.searching
+        {
+            return None;
+        }
+        let game = self.tab_game()?;
+        let id = game.id();
+        let frame = self.preview_frame_for(&id, cx)?;
+        if !self.backdrop_handles_frame(&frame) {
+            return None;
+        }
+        irori_ui::ambient_media::try_controller(cx)?.read(cx).preview_cinema_state(&id)
+    }
+}
+
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
@@ -1275,6 +1304,67 @@ impl Render for BigPictureView {
         let root_div =
             Self::bind_input::<gamepad::NextTrigger>(root_div, GamepadInput::NextTrigger, cx);
         let root_div = Self::bind_input::<gamepad::Guide>(root_div, GamepadInput::Guide, cx);
+        let cinema_state = self.trailer_cinema_state(cx);
+        let (cinema_gen, cinema_hide) = match cinema_state {
+            Some((gen_id, true)) => {
+                self.cinema_hid_gen = Some(gen_id);
+                (Some(gen_id), true)
+            }
+            Some((gen_id, false)) => (Some(gen_id), false),
+            None => {
+                self.cinema_hid_gen = None;
+                (None, false)
+            }
+        };
+        let ui_shell = v_flex()
+            .absolute()
+            .inset_0()
+            .size_full()
+            .when(show_chrome, |d| {
+                d.child(self.render_top_bar(c, metrics, cx))
+            })
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(content),
+            )
+            .when(show_chrome, |d| d.child(self.render_hints(c, metrics, cx)));
+        let ui_layer: gpui_kit::AnyElement = if cinema_hide {
+            use gpui_kit::{Animation, AnimationExt as _};
+            if irori_ui::style::reduce_motion(cx) {
+                ui_shell.opacity(0.0).into_any_element()
+            } else {
+                ui_shell
+                    .with_animation(
+                        ("bp-trailer-cinema-hide", cinema_gen.unwrap_or(0)),
+                        Animation::new(Duration::from_millis(650))
+                            .with_easing(gpui_kit::ease_in_out),
+                        |el, t| el.opacity(1.0 - t),
+                    )
+                    .into_any_element()
+            }
+        } else if let Some(gen_id) = cinema_gen
+            && self.cinema_hid_gen == Some(gen_id)
+        {
+            use gpui_kit::{Animation, AnimationExt as _};
+            if irori_ui::style::reduce_motion(cx) {
+                ui_shell.into_any_element()
+            } else {
+                ui_shell
+                    .with_animation(
+                        ("bp-trailer-cinema-show", gen_id),
+                        Animation::new(Duration::from_millis(450))
+                            .with_easing(gpui_kit::ease_in_out),
+                        |el, t| el.opacity(t),
+                    )
+                    .into_any_element()
+            }
+        } else {
+            ui_shell.into_any_element()
+        };
         div()
             .image_cache(self.image_cache.clone())
             .id("big-picture-root")
@@ -1302,24 +1392,7 @@ impl Render for BigPictureView {
                         this.note_input(cx);
                     }))
                     .child(backdrop)
-                    .child(
-                        v_flex()
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .when(show_chrome, |d| {
-                                d.child(self.render_top_bar(c, metrics, cx))
-                            })
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .w_full()
-                                    .overflow_hidden()
-                                    .child(content),
-                            )
-                            .when(show_chrome, |d| d.child(self.render_hints(c, metrics, cx))),
-                    )
+                    .child(ui_layer)
                     .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
                         d.child(lb)
                     })
