@@ -176,6 +176,12 @@ pub struct BackloggdEntry {
     pub review: String,
     pub spoilers: bool,
     pub synced_at: Option<String>,
+    /// Specific Backloggd playthrough ID to update in-place (`None` = default).
+    #[serde(default)]
+    pub playthrough_id: Option<i64>,
+    /// When `true`, creates a brand-new playthrough (`id: -1`) instead of updating.
+    #[serde(skip)]
+    pub force_new_playthrough: bool,
 }
 
 impl Default for BackloggdEntry {
@@ -204,6 +210,8 @@ impl Default for BackloggdEntry {
             review: String::new(),
             spoilers: false,
             synced_at: None,
+            playthrough_id: None,
+            force_new_playthrough: false,
         }
     }
 }
@@ -616,6 +624,252 @@ fn platform_to_igdb_id(platform: &str) -> u64 {
     }
 }
 
+fn igdb_id_to_platform(id: u64) -> &'static str {
+    match id {
+        6 => "Windows PC",
+        167 => "PlayStation 5",
+        48 => "PlayStation 4",
+        9 => "PlayStation 3",
+        8 => "PlayStation 2",
+        7 => "PlayStation",
+        38 => "PlayStation Portable",
+        46 => "PlayStation Vita",
+        508 => "Nintendo Switch 2",
+        130 => "Nintendo Switch",
+        169 => "Xbox Series X|S",
+        49 => "Xbox One",
+        12 => "Xbox 360",
+        11 => "Xbox",
+        3 => "Linux",
+        14 => "Mac",
+        39 => "iOS",
+        34 => "Android",
+        82 => "Web browser",
+        37 => "Nintendo 3DS",
+        20 => "Nintendo DS",
+        41 => "Wii U",
+        5 => "Wii",
+        21 => "Nintendo GameCube",
+        4 => "Nintendo 64",
+        24 => "Game Boy Advance",
+        22 => "Game Boy Color",
+        33 => "Game Boy",
+        19 => "Super Nintendo Entertainment System",
+        18 => "Nintendo Entertainment System",
+        _ => "Windows PC",
+    }
+}
+
+fn medium_id_to_ownership(mid: u64) -> BackloggdOwnership {
+    match mid {
+        0 => BackloggdOwnership::Owned,
+        1 => BackloggdOwnership::Subscription,
+        2 => BackloggdOwnership::Borrowed,
+        3 => BackloggdOwnership::Rented,
+        4 => BackloggdOwnership::Gifted,
+        5 => BackloggdOwnership::FreeToPlay,
+        6 => BackloggdOwnership::Emulated,
+        _ => BackloggdOwnership::None,
+    }
+}
+
+fn parse_play_status(s: &str) -> BackloggdPlayStatus {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "completed" => BackloggdPlayStatus::Completed,
+        "played" => BackloggdPlayStatus::Played,
+        "retired" => BackloggdPlayStatus::Retired,
+        "shelved" => BackloggdPlayStatus::Shelved,
+        "abandoned" => BackloggdPlayStatus::Abandoned,
+        _ => BackloggdPlayStatus::Completed,
+    }
+}
+
+/// An existing playthrough returned by `GET /log/edit/{game_id}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePlaythrough {
+    pub id: i64,
+    pub title: String,
+    pub rating_half_stars: Option<u8>,
+    pub review: String,
+    pub spoilers: bool,
+    pub mastered: bool,
+    pub replay: bool,
+    pub platform: String,
+    pub played_on: String,
+    pub ownership: BackloggdOwnership,
+    pub started_on: String,
+    pub finished_on: String,
+    pub hours_played: String,
+    pub hours_to_finish: String,
+}
+
+/// Existing remote log + playthroughs for a game on Backloggd.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteLogData {
+    pub play_status: BackloggdPlayStatus,
+    pub playing: bool,
+    pub backlog: bool,
+    pub wishlist: bool,
+    pub liked: bool,
+    pub rating_half_stars: Option<u8>,
+    pub playthroughs: Vec<RemotePlaythrough>,
+}
+
+fn format_hours_mins(h: u64, m: u64) -> String {
+    if h == 0 && m == 0 {
+        return String::new();
+    }
+    if m == 0 {
+        return h.to_string();
+    }
+    format!("{:.1}", h as f64 + (m as f64 / 60.0))
+}
+
+/// Fetch existing Backloggd log & playthroughs for `game_id` using the saved
+/// session cookie. Returns `Ok(None)` if not signed in or no playthrough exists.
+pub async fn fetch_existing_log(game_id: u64) -> anyhow::Result<Option<RemoteLogData>> {
+    let Some(cookie) = load_session_cookie() else {
+        return Ok(None);
+    };
+    let client = http_client()?;
+    let resp = client
+        .get(format!("https://backloggd.com/log/edit/{game_id}"))
+        .header(reqwest::header::COOKIE, format!("_backloggd_session={cookie}"))
+        .header(reqwest::header::ACCEPT, "application/json")
+        .header("X-Requested-With", "XMLHttpRequest")
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let val: serde_json::Value = resp.json().await?;
+    let Some(pts_map) = val.get("playthroughs").and_then(|v| v.as_object()) else {
+        return Ok(None);
+    };
+    let recent_id = val.get("most_recent_playthrough_id").and_then(|v| v.as_i64());
+    let game_log = val.get("game_log");
+    let log_rating = game_log
+        .and_then(|g| g.get("rating"))
+        .and_then(|v| v.as_u64())
+        .and_then(|r| u8::try_from(r).ok())
+        .filter(|r| (1..=10).contains(r));
+
+    let mut playthroughs: Vec<RemotePlaythrough> = Vec::new();
+    for pt in pts_map.values() {
+        let Some(id) = pt.get("id").and_then(|v| v.as_i64()).filter(|id| *id > 0) else {
+            continue;
+        };
+        let rating = pt
+            .get("rating")
+            .and_then(|v| v.as_u64())
+            .and_then(|r| u8::try_from(r).ok())
+            .filter(|r| (1..=10).contains(r))
+            .or(log_rating);
+        let review = pt
+            .get("review")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let spoilers = pt
+            .get("review_spoilers")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let mastered = pt
+            .get("is_master")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let replay = pt
+            .get("is_replay")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let platform = pt
+            .get("platform")
+            .and_then(|v| v.as_u64())
+            .map(|pid| igdb_id_to_platform(pid).to_owned())
+            .unwrap_or_else(|| "Windows PC".to_owned());
+        let played_on = pt
+            .get("played_platform")
+            .and_then(|v| v.as_u64())
+            .map(|pid| igdb_id_to_platform(pid).to_owned())
+            .unwrap_or_else(|| platform.clone());
+        let ownership = pt
+            .get("medium_id")
+            .and_then(|v| v.as_u64())
+            .map(medium_id_to_ownership)
+            .unwrap_or(BackloggdOwnership::Owned);
+        let started_on = pt
+            .get("start_date")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let finished_on = pt
+            .get("finish_date")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let h_p = pt.get("hours_played").and_then(|v| v.as_u64()).unwrap_or(0);
+        let m_p = pt.get("mins_played").and_then(|v| v.as_u64()).unwrap_or(0);
+        let h_f = pt.get("hours_finished").and_then(|v| v.as_u64()).unwrap_or(0);
+        let m_f = pt.get("mins_finished").and_then(|v| v.as_u64()).unwrap_or(0);
+        let title = pt
+            .get("title")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Log")
+            .to_owned();
+
+        playthroughs.push(RemotePlaythrough {
+            id,
+            title,
+            rating_half_stars: rating,
+            review,
+            spoilers,
+            mastered,
+            replay,
+            platform,
+            played_on,
+            ownership,
+            started_on,
+            finished_on,
+            hours_played: format_hours_mins(h_p, m_p),
+            hours_to_finish: format_hours_mins(h_f, m_f),
+        });
+    }
+    if playthroughs.is_empty() {
+        return Ok(None);
+    }
+    playthroughs.sort_by_key(|p| {
+        let is_recent = recent_id == Some(p.id);
+        (!is_recent, std::cmp::Reverse(p.id))
+    });
+
+    Ok(Some(RemoteLogData {
+        play_status: game_log
+            .and_then(|g| g.get("status"))
+            .and_then(|v| v.as_str())
+            .map(parse_play_status)
+            .unwrap_or(BackloggdPlayStatus::Completed),
+        playing: game_log
+            .and_then(|g| g.get("is_playing"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        backlog: game_log
+            .and_then(|g| g.get("is_backlog"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        wishlist: game_log
+            .and_then(|g| g.get("is_wishlist"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        liked: game_log
+            .and_then(|g| g.get("game_liked"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        rating_half_stars: log_rating,
+        playthroughs,
+    }))
+}
+
 fn ownership_to_medium_id(own: BackloggdOwnership) -> Option<u64> {
     match own {
         BackloggdOwnership::Owned => Some(0),
@@ -779,10 +1033,16 @@ pub async fn sync_entry_to_backloggd(id: &GameId, entry: &BackloggdEntry) -> Syn
     log_obj.insert("game_liked".into(), serde_json::json!(entry.liked));
     log_obj.insert("time_source".into(), serde_json::json!(1));
 
-    let recent_pt_id = existing
-        .get("most_recent_playthrough_id")
-        .and_then(|v| v.as_i64());
-    let mut pt_obj = recent_pt_id
+    let target_pt_id = if entry.force_new_playthrough {
+        None
+    } else {
+        entry.playthrough_id.or_else(|| {
+            existing
+                .get("most_recent_playthrough_id")
+                .and_then(|v| v.as_i64())
+        })
+    };
+    let mut pt_obj = target_pt_id
         .and_then(|pid| {
             existing
                 .get("playthroughs")
