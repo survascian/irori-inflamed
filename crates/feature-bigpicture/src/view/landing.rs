@@ -157,6 +157,7 @@ impl BigPictureView {
             return;
         }
         self.spotlight_trailer_on = false;
+        self.spotlight_changed_at = std::time::Instant::now();
         if let Some(prev) = self.spotlight_game.take() {
             if self.spotlight_history.len() >= 24 {
                 self.spotlight_history.remove(0);
@@ -186,6 +187,7 @@ impl BigPictureView {
     /// random one if history is empty).
     pub(super) fn pick_prev_spotlight(&mut self, cx: &mut Context<Self>) {
         self.spotlight_trailer_on = false;
+        self.spotlight_changed_at = std::time::Instant::now();
         let Some(prev) = self.spotlight_history.pop() else {
             self.pick_next_spotlight(cx);
             return;
@@ -480,6 +482,7 @@ impl BigPictureView {
                 GamepadInput::Up | GamepadInput::Back => {
                     self.spotlight_actions_ix = None;
                     self.spotlight_trailer_on = false;
+                    self.spotlight_changed_at = std::time::Instant::now();
                     cx.notify();
                 }
                 GamepadInput::Confirm => match ix {

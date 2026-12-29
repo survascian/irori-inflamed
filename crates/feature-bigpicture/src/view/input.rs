@@ -207,6 +207,7 @@ impl BigPictureView {
             self.home_focus = HomeFocus::Games;
             self.spotlight_actions_ix = None;
             self.spotlight_trailer_on = false;
+            self.spotlight_changed_at = std::time::Instant::now();
             self.library.osk = None;
             self.reset_home_search_state();
             self.emit_cue(crate::nav_sound::Cue::Tab, cx);

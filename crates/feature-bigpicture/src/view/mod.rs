@@ -404,6 +404,8 @@ pub struct BigPictureView {
     /// History of previously shown Spotlight games for the left-edge `<` button.
     spotlight_history: Vec<Arc<GameInfo>>,
     spotlight_preload_task: Option<Task<()>>,
+    /// Timestamp of the last Spotlight game change so manual cycling resets the 10s timer.
+    spotlight_changed_at: std::time::Instant,
     spotlight_source_key: String,
     spotlight_salt: u64,
     /// When `Some(ix)`, Spotlight controls are visible (`0` Prev, `1` Play/Install, `2` Details, `3` Trailer, `4` Next).
@@ -609,7 +611,7 @@ impl BigPictureView {
         let spotlight_task = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(landing::SPOTLIGHT_CYCLE_INTERVAL)
+                    .timer(Duration::from_secs(1))
                     .await;
                 let keep = this.update(cx, |this, cx| {
                     if this.tab == Tab::Spotlight
@@ -619,6 +621,7 @@ impl BigPictureView {
                         && this.welcome.is_none()
                         && this.spotlight_actions_ix.is_none()
                         && !this.spotlight_trailer_on
+                        && this.spotlight_changed_at.elapsed() >= landing::SPOTLIGHT_CYCLE_INTERVAL
                     {
                         this.pick_next_spotlight(cx);
                         cx.notify();
@@ -710,6 +713,7 @@ impl BigPictureView {
             spotlight_next: None,
             spotlight_history: Vec::new(),
             spotlight_preload_task: None,
+            spotlight_changed_at: std::time::Instant::now(),
             spotlight_source_key: irori_ui_bigpicture::look::spotlight_source_key(),
             spotlight_salt: 0,
             spotlight_actions_ix: None,
