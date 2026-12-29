@@ -458,15 +458,12 @@ impl LibraryView {
                     el.child(
                         div()
                             .absolute()
-                            .top_0()
-                            .left_0()
-                            .w(rems(5.5))
-                            .h(rems(3.75))
-                            .rounded_tl(radius)
+                            .inset_0()
+                            .rounded(radius)
                             .bg(linear_gradient(
                                 135.,
-                                linear_color_stop(gpui_kit::black().opacity(0.55), 0.0),
-                                linear_color_stop(gpui_kit::black().opacity(0.0), 0.72),
+                                linear_color_stop(gpui_kit::black().opacity(0.50), 0.0),
+                                linear_color_stop(gpui_kit::black().opacity(0.0), 0.28),
                             )),
                     )
                 })
