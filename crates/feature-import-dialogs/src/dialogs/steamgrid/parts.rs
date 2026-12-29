@@ -422,6 +422,7 @@ impl ArtPicker {
             (width, rems(h), pixels, radius),
             keep_alpha,
             is_animated,
+            hd,
             tile_active,
             cx,
         );
@@ -464,26 +465,8 @@ impl ArtPicker {
                                     .text_xs()
                                     .text_color(c.muted)
                                     .whitespace_nowrap()
+                                    .truncate()
                                     .children(size),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_1()
-                                    .items_center()
-                                    .when(is_animated, |row| {
-                                        row.child(
-                                            Pill::tonal(
-                                                t("library.art.animated_badge"),
-                                                PillTone::Primary,
-                                            )
-                                            .mono(),
-                                        )
-                                    })
-                                    .when(hd, |row| {
-                                        row.child(
-                                            Pill::tonal("HD".into(), PillTone::Success).mono(),
-                                        )
-                                    }),
                             ),
                     ),
             )
@@ -542,6 +525,7 @@ impl ArtPicker {
         geom: (Rems, Rems, u32, gpui_kit::Pixels),
         keep_alpha: bool,
         is_animated: bool,
+        hd: bool,
         tile_active: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
@@ -557,7 +541,7 @@ impl ArtPicker {
         };
         let anim_overlay = is_animated
             .then(|| {
-                irori_ui::animated_backdrop::animated_art_overlay(
+                irori_ui::animated_backdrop::animated_art_overlay_preview(
                     &image.url,
                     (pixels, pixels.saturating_mul(2)),
                     tile_active,
@@ -568,6 +552,33 @@ impl ArtPicker {
                 )
             })
             .flatten();
+        let corner_badges = (is_animated || hd).then(|| {
+            h_flex()
+                .absolute()
+                .top_1p5()
+                .left_1p5()
+                .gap_1()
+                .items_center()
+                .when(is_animated, |row| {
+                    row.child(
+                        div()
+                            .rounded_sm()
+                            .bg(gpui_kit::black().opacity(0.72))
+                            .child(
+                                Pill::tonal(t("library.art.animated_badge"), PillTone::Primary)
+                                    .mono(),
+                            ),
+                    )
+                })
+                .when(hd, |row| {
+                    row.child(
+                        div()
+                            .rounded_sm()
+                            .bg(gpui_kit::black().opacity(0.72))
+                            .child(Pill::tonal("HD".into(), PillTone::Success).mono()),
+                    )
+                })
+        });
         // Avoid nested `overflow_hidden()` inside the scrolled grid so GPUI's
         // `cover_bounds` doesn't leak off-screen rows below the dialog.
         div()
@@ -579,9 +590,7 @@ impl ArtPicker {
             .border_color(c.hairline)
             .bg(c.muted_bg)
             .map(|el| match thumb {
-                Some(img) => el
-                    .child(img.size_full().rounded(radius).object_fit(fit()))
-                    .children(anim_overlay),
+                Some(img) => el.child(img.size_full().rounded(radius).object_fit(fit())),
                 None => el.child(
                     v_flex()
                         .size_full()
@@ -591,6 +600,8 @@ impl ArtPicker {
                         .child(Icon::new(IconName::Image)),
                 ),
             })
+            .children(anim_overlay)
+            .children(corner_badges)
     }
 
     /// Where the pictures come from, for the compact attribution pill.

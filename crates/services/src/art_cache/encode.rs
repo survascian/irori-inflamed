@@ -60,12 +60,47 @@ pub fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) 
     Ok(true)
 }
 
+/// Decode a static image, falling back to the first animation frame for
+/// multi-frame WebP / GIF / APNG artwork (such as SteamGridDB animated grids).
+fn decode_first_frame(source: &Path) -> Result<image::DynamicImage> {
+    let reader = image::ImageReader::open(source)?.with_guessed_format()?;
+    let format = reader.format();
+    match reader.decode() {
+        Ok(img) => Ok(img),
+        Err(first_err) => {
+            use image::AnimationDecoder as _;
+            let file = std::io::BufReader::new(std::fs::File::open(source)?);
+            match format {
+                Some(image::ImageFormat::WebP) => {
+                    let dec = image::codecs::webp::WebPDecoder::new(file)?;
+                    if let Some(frame) = dec.into_frames().next() {
+                        return Ok(image::DynamicImage::ImageRgba8(frame?.into_buffer()));
+                    }
+                }
+                Some(image::ImageFormat::Gif) => {
+                    let dec = image::codecs::gif::GifDecoder::new(file)?;
+                    if let Some(frame) = dec.into_frames().next() {
+                        return Ok(image::DynamicImage::ImageRgba8(frame?.into_buffer()));
+                    }
+                }
+                Some(image::ImageFormat::Png) => {
+                    let dec = image::codecs::png::PngDecoder::new(file)?;
+                    if dec.is_apng()?
+                        && let Some(frame) = dec.apng()?.into_frames().next()
+                    {
+                        return Ok(image::DynamicImage::ImageRgba8(frame?.into_buffer()));
+                    }
+                }
+                _ => {}
+            }
+            Err(first_err).with_context(|| format!("decoding {}", source.display()))
+        }
+    }
+}
+
 /// Decode, downscale preserving aspect ratio, and atomically write a PNG or JPEG thumbnail.
 pub fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()> {
-    let img = image::ImageReader::open(source)?
-        .with_guessed_format()?
-        .decode()
-        .with_context(|| format!("decoding {}", source.display()))?;
+    let img = decode_first_frame(source)?;
     let max_height = max_thumb_height(width);
     let img = if img.width() > width || img.height() > max_height {
         img.resize(width, max_height, image::imageops::FilterType::Triangle)

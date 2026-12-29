@@ -109,6 +109,32 @@ pub fn animated_art_frame(
     active: bool,
     cx: &mut App,
 ) -> Option<Arc<Img>> {
+    animated_art_frame_inner(url, max_size, active, false, cx)
+}
+
+/// Variant for interactive artwork pickers: previews animated artwork on hover
+/// even when the global `animatedArtwork` preference is `Off` (still respects
+/// `reduce_motion`).
+pub fn animated_art_overlay_preview(
+    url: &str,
+    max_size: (u32, u32),
+    active: bool,
+    radius: Pixels,
+    fit: ObjectFit,
+    opacity: f32,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    animated_art_frame_inner(url, max_size, active, true, cx)
+        .map(|f| animated_frame_overlay(f, radius, fit, opacity))
+}
+
+fn animated_art_frame_inner(
+    url: &str,
+    max_size: (u32, u32),
+    active: bool,
+    force_on_active: bool,
+    cx: &mut App,
+) -> Option<Arc<Img>> {
     if !url_could_be_animated(url)
         || (cx.has_global::<crate::Models>() && crate::style::reduce_motion(cx))
     {
@@ -120,7 +146,7 @@ pub fn animated_art_frame(
         } else {
             h.mode
         };
-        if !mode.animates(active) {
+        if !(mode.animates(active) || (force_on_active && active)) {
             return None;
         }
         match h.engine.request_slot(url, max_size, active) {
