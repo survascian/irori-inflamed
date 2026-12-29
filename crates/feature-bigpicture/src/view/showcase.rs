@@ -108,7 +108,7 @@ impl BigPictureView {
             .min_h_0()
             .w_full()
             .px(rems(m.gutter))
-            .pb(rems(if osk_h > 0.0 { 0.75 } else { 1.75 }))
+            .pb(rems(if osk_h > 0.0 { 0.75 } else { 1.35 }))
             .gap(rems(m.gutter))
             .items_end()
             .justify_between()

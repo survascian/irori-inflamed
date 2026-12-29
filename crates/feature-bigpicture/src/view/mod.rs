@@ -1316,6 +1316,9 @@ impl Render for BigPictureView {
                 (None, false)
             }
         };
+        let hide_showcase_footer = self.tab == Tab::Home
+            && self.page.is_none()
+            && self.look.layout() == crate::layout::HomeLayout::Showcase;
         let ui_shell = v_flex()
             .absolute()
             .inset_0()
@@ -1331,7 +1334,9 @@ impl Render for BigPictureView {
                     .overflow_hidden()
                     .child(content),
             )
-            .when(show_chrome, |d| d.child(self.render_hints(c, metrics, cx)));
+            .when(show_chrome && !hide_showcase_footer, |d| {
+                d.child(self.render_hints(c, metrics, cx))
+            });
         let ui_layer: gpui_kit::AnyElement = if cinema_hide {
             use gpui_kit::{Animation, AnimationExt as _};
             if irori_ui::style::reduce_motion(cx) {
