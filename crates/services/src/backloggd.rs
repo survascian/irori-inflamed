@@ -1637,8 +1637,8 @@ pub async fn fetch_game_average_rating(
     result
 }
 
-/// Fetch a game's overall Steam user review percentage (`0..=100`) and reviews URL,
-/// cached in memory for the current session.
+/// Fetch a game's overall Steam user review percentage (`0..=100`) and reviews URL
+/// via Steam's public `appreviewhistogram` endpoint, cached in memory for the session.
 pub async fn fetch_steam_review_pct(appid: &str) -> Option<(u8, String)> {
     let clean = appid.trim();
     if clean.is_empty() || !clean.bytes().all(|b| b.is_ascii_digit()) {
@@ -1653,26 +1653,43 @@ pub async fn fetch_steam_review_pct(appid: &str) -> Option<(u8, String)> {
     }
 
     let client = http_client().ok()?;
-    let url = format!("https://store.steampowered.com/appreviews/{clean}");
+    let url = format!("https://store.steampowered.com/appreviewhistogram/{clean}");
     let resp = client
         .get(&url)
-        .query(&[
-            ("json", "1"),
-            ("language", "all"),
-            ("purchase_type", "all"),
-            ("num_per_page", "0"),
-        ])
+        .query(&[("l", "english")])
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
         .ok()?;
     let result = if resp.status().is_success() {
         let val: serde_json::Value = resp.json().await.ok()?;
-        let summary = val.get("query_summary")?;
-        let total = summary.get("total_reviews")?.as_u64()?;
-        let positive = summary.get("total_positive")?.as_u64()?;
+        let results = val.get("results")?;
+        let sum_buckets = |key: &str| -> (u64, u64) {
+            results
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .map(|arr| {
+                    arr.iter().fold((0u64, 0u64), |(up, down), item| {
+                        let u = item
+                            .get("recommendations_up")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0);
+                        let d = item
+                            .get("recommendations_down")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0);
+                        (up.saturating_add(u), down.saturating_add(d))
+                    })
+                })
+                .unwrap_or((0, 0))
+        };
+        let (mut up, mut down) = sum_buckets("rollups");
+        if up == 0 && down == 0 {
+            (up, down) = sum_buckets("recent");
+        }
+        let total = up.saturating_add(down);
         if total > 0 {
-            let pct = ((positive as f64 / total as f64) * 100.0)
+            let pct = ((up as f64 / total as f64) * 100.0)
                 .round()
                 .clamp(0.0, 100.0) as u8;
             let page_url = format!("https://store.steampowered.com/app/{clean}/#app_reviews_hash");
@@ -1685,6 +1702,59 @@ pub async fn fetch_steam_review_pct(appid: &str) -> Option<(u8, String)> {
     };
     if let Ok(mut guard) = cache.lock() {
         guard.insert(clean.to_owned(), result.clone());
+    }
+    result
+}
+
+/// Resolve a Steam AppID (using `known_appid` if provided, otherwise exact-title
+/// lookup via Steam's `storesearch` API) and fetch its overall user review %.
+pub async fn fetch_steam_review_pct_for_title(
+    title: &str,
+    known_appid: Option<&str>,
+) -> Option<(u8, String)> {
+    if let Some(id) = known_appid.map(str::trim).filter(|s| !s.is_empty()) {
+        return fetch_steam_review_pct(id).await;
+    }
+    let target = normalize_title(title);
+    if target.is_empty() {
+        return None;
+    }
+    let cache_key = format!("title:{target}");
+    let cache =
+        STEAM_PCT_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(cached) = guard.get(&cache_key)
+    {
+        return cached.clone();
+    }
+    let client = http_client().ok()?;
+    let resp = client
+        .get("https://store.steampowered.com/api/storesearch/")
+        .query(&[("term", title), ("l", "english"), ("cc", "US")])
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .ok()?;
+    let matched_id = if resp.status().is_success() {
+        let val: serde_json::Value = resp.json().await.ok()?;
+        val.get("items")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|items| {
+                items.iter().find_map(|item| {
+                    let name = item.get("name")?.as_str()?;
+                    let id = item.get("id")?.as_u64()?;
+                    (normalize_title(name) == target).then(|| id.to_string())
+                })
+            })
+    } else {
+        None
+    };
+    let result = match matched_id {
+        Some(id) => fetch_steam_review_pct(&id).await,
+        None => None,
+    };
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cache_key, result.clone());
     }
     result
 }
