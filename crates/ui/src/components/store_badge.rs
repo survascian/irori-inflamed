@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 
-use super::store_logo::{XBOX_SVG, custom_runner_svg, custom_store_svg};
+use super::store_logo::{RIOT_SVG, XBOX_SVG, custom_runner_svg, custom_store_svg};
 use super::StoreLogo;
 
 /// Badges a cover shows before the rest become "+N".
@@ -59,6 +59,7 @@ fn launcher_label(id: &str) -> &'static str {
         "rockstar" => "Rockstar",
         "taptap" => "TapTap",
         "xbox" => "Xbox",
+        "riot" => "Riot Games",
         _ => Runner::Launchers.short_name(),
     }
 }
@@ -164,6 +165,8 @@ impl StoreBadge {
                     Self::logo(logo)
                 } else if id.eq_ignore_ascii_case("xbox") {
                     Self::svg(XBOX_SVG)
+                } else if id.eq_ignore_ascii_case("riot") {
+                    Self::svg(RIOT_SVG)
                 } else {
                     Self::text(launcher_label(&id))
                 }

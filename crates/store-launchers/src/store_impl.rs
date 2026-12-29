@@ -413,6 +413,27 @@ impl Store for LaunchersStore {
                 ))),
             });
         }
+        if let Some(game) = self
+            .state
+            .read()
+            .riot
+            .iter()
+            .find(|g| g.app_name() == app_name)
+            .cloned()
+        {
+            let mut command = game.launch_command();
+            for extra in &request.extra_args {
+                command = command.arg(extra);
+            }
+            return Ok(LaunchPlan {
+                command,
+                track_wineserver: false,
+                watch: Some(Arc::new(crate::riot::RiotWatch::new(
+                    game.install_dir.display().to_string(),
+                    game.track_exes,
+                ))),
+            });
+        }
         let game = self
             .state
             .read()

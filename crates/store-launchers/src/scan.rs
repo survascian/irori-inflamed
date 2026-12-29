@@ -13,6 +13,7 @@ use irori_launchers_data::{
     InstalledGame, Launcher, OwnedGame, Registry, ScanReport, SignIn, rockstar,
 };
 
+use crate::riot::{self, RiotGame};
 use crate::setup::wine_root;
 use crate::xbox_account;
 use crate::{LaunchersStore, STEAM_CDN, Setup, State, watch};
@@ -45,13 +46,15 @@ impl LaunchersStore {
                 || s.sign_in != report.sign_in
                 || s.warnings != report.warnings
                 || s.xbox != report.xbox
-                || s.xbox_app != report.xbox_app;
+                || s.xbox_app != report.xbox_app
+                || s.riot != report.riot;
             s.found = report.games;
             s.owned = report.owned;
             s.sign_in = report.sign_in;
             s.warnings = report.warnings;
             s.xbox = report.xbox;
             s.xbox_app = report.xbox_app;
+            s.riot = report.riot;
             if changed || (always_emit && (!s.account.is_empty() || !s.games.is_empty())) {
                 s.games = library(&s);
             }
@@ -287,10 +290,12 @@ pub(crate) fn library(s: &State) -> Vec<Arc<GameInfo>> {
         .iter()
         .filter(|t| !xbox_pfns.contains(&t.pfn.to_ascii_lowercase()))
         .map(account_game_info);
+    let riot = s.riot.iter().map(riot::game_info);
     unique(
         launchers
             .chain(owned_uninstalled)
             .chain(xbox)
+            .chain(riot)
             .chain(played)
             .map(Arc::new)
             .collect(),
@@ -375,6 +380,7 @@ pub(crate) struct Scan {
     warnings: Vec<String>,
     xbox: Vec<XboxGame>,
     xbox_app: bool,
+    riot: Vec<RiotGame>,
 }
 
 impl Scan {
@@ -383,8 +389,10 @@ impl Scan {
         let mut report = ScanReport::default();
         let mut sign_in = BTreeMap::new();
         let mut xbox = xbox::XboxScan::default();
+        let mut riot = Vec::new();
         if cfg!(windows) {
             xbox = xbox::scan_windows();
+            riot = riot::scan_windows();
             report.warnings.append(&mut xbox.warnings);
             let registry = windows_registry();
             let documents: Vec<PathBuf> = std::env::var_os("USERPROFILE")
@@ -411,6 +419,7 @@ impl Scan {
             warnings: report.warnings,
             xbox: xbox.games,
             xbox_app: xbox.xbox_app,
+            riot,
         }
     }
 }

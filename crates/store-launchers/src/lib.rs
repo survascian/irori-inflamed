@@ -43,6 +43,7 @@ use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use xbox_account::XboxAccount;
 
+mod riot;
 mod scan;
 mod setup;
 mod store_impl;
@@ -119,6 +120,7 @@ pub(crate) struct State {
     warnings: Vec<String>,
     xbox: Vec<XboxGame>,
     xbox_app: bool,
+    riot: Vec<riot::RiotGame>,
     /// Xbox games' sizes in bytes, by package folder and version.
     sizes: HashMap<(PathBuf, Option<String>), u64>,
     /// PC games the Xbox account played.
