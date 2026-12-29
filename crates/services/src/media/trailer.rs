@@ -234,6 +234,7 @@ fn args_with(
     let interactive = request.speed.is_some();
     let mut args: Vec<OsString> = [
         "-hide_banner",
+        "-y",
         if interactive { "-stdin" } else { "-nostdin" },
         "-loglevel",
         "error",

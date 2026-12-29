@@ -400,6 +400,7 @@ pub(super) fn build_args(
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "-hide_banner",
+        "-y",
         "-nostdin",
         "-loglevel",
         "error",
