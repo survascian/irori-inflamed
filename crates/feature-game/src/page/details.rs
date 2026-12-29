@@ -174,6 +174,25 @@ impl GamePage {
         if shows(DetailRow::SteamReception) {
             steam.extend(self.reception_rows(&|l, v, m| row(l, v, m), muted));
         }
+        if let Some(info) = self.compat.ready()
+            && !info.scores.is_empty()
+        {
+            let scores_line = h_flex()
+                .gap_3()
+                .flex_wrap()
+                .children(info.scores.iter().enumerate().map(|(ix, s)| {
+                    let label: gpui_kit::SharedString = s.formatted().into();
+                    match s.url.as_deref().and_then(irori_ui::web_url) {
+                        Some(url) => gpui_kit::component::link::Link::new(("details-score", ix))
+                            .href(url)
+                            .child(label)
+                            .into_any_element(),
+                        None => div().child(label).into_any_element(),
+                    }
+                }))
+                .into_any_element();
+            steam.push(row(t("game.compat.scores"), scores_line, muted));
+        }
         if shows(DetailRow::AgeRating)
             && let Some(age) = self.render_age_rating_inline(game, cx)
         {

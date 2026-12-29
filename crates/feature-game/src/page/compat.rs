@@ -131,14 +131,34 @@ impl GamePage {
             self.compat = Load::Loading;
             let b = backend(cx);
             let task = irori_ui::run(cx, async move {
-                let wiki = b.wiki_info(&game).await?;
-                Ok(crate::compat_source::assemble(
+                let saved_bl_slug = irori_services::backloggd::load_entry(&game.id())
+                    .filter(|e| !e.slug.trim().is_empty())
+                    .map(|e| e.slug);
+                let (wiki_res, bl_avg) = futures::join!(
+                    b.wiki_info(&game),
+                    irori_services::backloggd::fetch_game_average_rating(
+                        &game.title,
+                        saved_bl_slug.as_deref(),
+                    ),
+                );
+                let wiki = wiki_res.ok();
+                let mut info = crate::compat_source::assemble(
                     &game.title,
-                    Some(&wiki),
+                    wiki.as_deref(),
                     None,
                     None,
                     &[],
-                ))
+                );
+                if let Some((avg, url)) = bl_avg {
+                    let pct = (avg * 20.0).round().clamp(0.0, 100.0) as u8;
+                    info.scores.push(hooks::ReviewScore::with_display(
+                        "Backloggd",
+                        pct,
+                        format!("{avg:.1} ★"),
+                        Some(url),
+                    ));
+                }
+                Ok(info)
             });
             self.spawn_task(
                 task,
@@ -492,7 +512,62 @@ impl GamePage {
             .and_then(|e| e.score.as_ref())
             .map(|s| s.score);
         let mut out: Vec<AnyElement> = Vec::new();
-        if let Some(s) = hc_score.as_ref().map(|(v, _)| *v).or(e_sc).or(game.rating) {
+        let has_steam_reception = self
+            .reception
+            .ready()
+            .and_then(|r| r.as_ref())
+            .and_then(|r| r.reviews.as_ref())
+            .is_some_and(|r| r.total > 0);
+        let ready_scores: Vec<hooks::ReviewScore> = self
+            .compat
+            .ready()
+            .map(|info| info.scores.clone())
+            .unwrap_or_default();
+        if !ready_scores.is_empty() {
+            for s in ready_scores {
+                if s.source == "Steam" && has_steam_reception {
+                    continue;
+                }
+                let acc = match s.score {
+                    75.. => c.success,
+                    50..75 => c.warning,
+                    _ => c.danger,
+                };
+                let id = match s.source.as_str() {
+                    "Metacritic" => "hero-badge-metacritic",
+                    "OpenCritic" => "hero-badge-opencritic",
+                    "IGDB" => "hero-badge-igdb",
+                    "Backloggd" => "hero-badge-backloggd",
+                    "Steam" => "hero-badge-steam",
+                    _ => "hero-badge-score",
+                };
+                let action = s
+                    .url
+                    .as_deref()
+                    .and_then(irori_ui::web_url)
+                    .map(BadgeAction::Url)
+                    .unwrap_or_else(|| {
+                        if can_jump {
+                            BadgeAction::CompatTab
+                        } else {
+                            BadgeAction::None
+                        }
+                    });
+                let fg = legible(acc, &[ink.panel], TEXT_CONTRAST, cx);
+                out.push(self.build_badge(
+                    BadgeSpec {
+                        id,
+                        label: s.formatted().into(),
+                        tooltip: Some(s.formatted().into()),
+                        border: acc.opacity(0.45),
+                        fg,
+                        lead: None,
+                        action,
+                    },
+                    cx,
+                ));
+            }
+        } else if let Some(s) = hc_score.as_ref().map(|(v, _)| *v).or(e_sc).or(game.rating) {
             let acc = match s {
                 75.. => c.success,
                 50..75 => c.warning,
