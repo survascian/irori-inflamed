@@ -29,6 +29,14 @@ use crate::components::{art_img, physical_width};
 use crate::state::run_infallible;
 use crate::{backend, models};
 
+/// Monochrome 24x24 SVG matching Backloggd's geometric "B" + rounded underline logo.
+const BACKLOGGD_LOGO_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M5.2 2h8c3.2 0 4.8 1.5 4.8 4 0 1.7-1 2.9-2.4 3.4 1.9.5 3.2 1.9 3.2 4 0 2.6-2 4-5.2 4H5.2V2zm4.1 3v3.2h3.3c1.2 0 1.9-.6 1.9-1.6S13.8 5 12.6 5H9.3zm0 6v3.5H13c1.4 0 2.2-.6 2.2-1.7s-.8-1.8-2.2-1.8H9.3z"/><rect x="5.2" y="19.7" width="13.6" height="2.4" rx="0.85"/></svg>"#;
+
+/// Custom Backloggd logo icon (bold geometric "B" with underline bar).
+pub fn backloggd_icon() -> Icon {
+    Icon::default().data(BACKLOGGD_LOGO_SVG)
+}
+
 /// Open the native GPUI "Backloggd it…" log & review dialog for `id`.
 pub fn open_backloggd_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let title = models(cx)

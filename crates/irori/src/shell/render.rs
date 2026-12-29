@@ -233,7 +233,7 @@ impl AppShell {
             (
                 "nav-library",
                 t("shell.nav.library"),
-                IconName::LibraryBig,
+                gpui_kit::component::Icon::new(IconName::LibraryBig),
                 no_addon && section == "library" && !pinned_library_active,
                 Route::Library,
                 None,
@@ -241,7 +241,7 @@ impl AppShell {
             (
                 "nav-downloads",
                 t("shell.nav.downloads"),
-                IconName::Download,
+                gpui_kit::component::Icon::new(IconName::Download),
                 no_addon && section == "downloads",
                 Route::Downloads,
                 download_count,
@@ -249,7 +249,7 @@ impl AppShell {
             (
                 "nav-stores",
                 t("shell.nav.stores"),
-                IconName::Store,
+                gpui_kit::component::Icon::new(IconName::Store),
                 no_addon && section == "stores",
                 Route::Stores,
                 stores_dot,
@@ -258,7 +258,7 @@ impl AppShell {
             (
                 "nav-stats",
                 t("shell.nav.stats"),
-                IconName::ChartColumn,
+                gpui_kit::component::Icon::new(IconName::ChartColumn),
                 no_addon && section == "stats",
                 Route::Stats,
                 None,
@@ -266,7 +266,7 @@ impl AppShell {
             (
                 "nav-backloggd",
                 gpui_kit::SharedString::from("Backloggd"),
-                IconName::NotebookPen,
+                irori_ui::backloggd::backloggd_icon(),
                 no_addon && section == "backloggd",
                 Route::Backloggd,
                 None,
@@ -333,7 +333,7 @@ impl AppShell {
             .child(item(
                 "nav-settings",
                 t("shell.nav.settings"),
-                IconName::Settings,
+                gpui_kit::component::Icon::new(IconName::Settings),
                 no_addon && section == "settings",
                 Route::Settings("general".into()),
                 None,

@@ -211,7 +211,7 @@ fn append_organize_items(
     let bl_id = id.clone();
     menu = menu.item(
         PopupMenuItem::new("Backloggd it…")
-            .icon(Icon::new(IconName::NotebookPen))
+            .icon(irori_ui::backloggd::backloggd_icon())
             .on_click(move |_, window, cx| {
                 irori_ui::backloggd::open_backloggd_dialog(bl_id.clone(), window, cx);
             }),
