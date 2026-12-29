@@ -1,16 +1,18 @@
 //! Neutral Netflix-style Spotlight landing page for Big Picture: displays only
 //! the clearlogo (or title) and description of a randomly cycling game over its
-//! full-bleed hero artwork, with zero trailer autoplay. Pressing Down reveals
-//! bottom-right Play/Install, Details, and Trailer buttons and pauses rotation.
+//! full-bleed hero artwork, with zero trailer autoplay. Preloads the next
+//! game's description ahead of time so transitions never pop-in late. Pressing
+//! Down reveals Play/Install, Details, Trailer, plus Left/Right edge arrows.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, px, rems,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::gamepad::GamepadInput;
@@ -22,9 +24,22 @@ use super::home::InfoStyle;
 use super::{BigPictureView, Colors, Tab};
 use crate::layout::Metrics;
 use crate::model::main_action;
+use crate::text;
 
 /// Interval between automatic Spotlight game rotations.
 pub(super) const SPOTLIGHT_CYCLE_INTERVAL: Duration = Duration::from_secs(10);
+
+/// Focus indices when Spotlight actions are revealed (`Down` from neutral):
+/// `0` = Left-edge Previous arrow
+/// `1` = Play / Install
+/// `2` = Details
+/// `3` = Trailer
+/// `4` = Right-edge Next arrow
+const ACT_PREV: usize = 0;
+const ACT_PLAY: usize = 1;
+const ACT_DETAILS: usize = 2;
+const ACT_TRAILER: usize = 3;
+const ACT_NEXT: usize = 4;
 
 fn pseudo_random_index(len: usize, salt: u64) -> usize {
     if len <= 1 {
@@ -34,7 +49,6 @@ fn pseudo_random_index(len: usize, salt: u64) -> usize {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0x9E37_79B9_7F4A_7C15);
-    // SplitMix64 avalanche
     let mut z = nanos.wrapping_add(salt.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -71,7 +85,6 @@ impl BigPictureView {
             all.clone()
         };
         let pool = if filtered.is_empty() { all } else { filtered };
-        // Prefer games that have hero artwork so the Netflix-style canvas looks crisp.
         let with_hero: Vec<Arc<GameInfo>> = pool
             .iter()
             .filter(|g| g.hero_art().is_some())
@@ -80,25 +93,108 @@ impl BigPictureView {
         if with_hero.is_empty() { pool } else { with_hero }
     }
 
-    /// Pick a new random game from the Spotlight pool, smoothly crossfade the
-    /// hero artwork, and ensure its description is loaded.
+    fn pick_random_excluding(
+        &mut self,
+        pool: &[Arc<GameInfo>],
+        exclude: Option<&irori_core::GameId>,
+    ) -> Option<Arc<GameInfo>> {
+        if pool.is_empty() {
+            return None;
+        }
+        self.spotlight_salt = self.spotlight_salt.wrapping_add(1);
+        let mut ix = pseudo_random_index(pool.len(), self.spotlight_salt);
+        if pool.len() > 1 && exclude == Some(&pool[ix].id()) {
+            ix = (ix + 1) % pool.len();
+        }
+        Some(pool[ix].clone())
+    }
+
+    /// Pre-select the next Spotlight game and preload its description off the
+    /// UI thread so when it rotates in, its description appears immediately.
+    fn queue_next_spotlight(&mut self, pool: &[Arc<GameInfo>], cx: &mut Context<Self>) {
+        let cur_id = self.spotlight_game.as_ref().map(|g| g.id());
+        let next = self.pick_random_excluding(pool, cur_id.as_ref());
+        self.spotlight_next = next.clone();
+        let Some(next_game) = next else {
+            self.spotlight_preload_task = None;
+            return;
+        };
+        let id = next_game.id();
+        if self.home_descriptions.contains_key(&id) {
+            self.spotlight_preload_task = None;
+            return;
+        }
+        if let Some((desc, user_locked)) = irori_ui::backend(cx).learned_description(&id)
+            && (user_locked || !text::plain_text(&desc).is_empty())
+        {
+            self.spotlight_preload_task = None;
+            return;
+        }
+        let b = irori_ui::backend(cx);
+        let id_req = id.clone();
+        let req = irori_ui::run(cx, async move { b.extra_info(&id_req).await }).abort_on_drop();
+        self.spotlight_preload_task = Some(cx.spawn(async move |this, cx| {
+            let fetched = req.await.ok().and_then(|e| {
+                [e.short_description.as_deref(), e.description.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .map(text::plain_text)
+                    .find(|s| !s.is_empty())
+            });
+            let _ = this.update(cx, |this, _| {
+                this.home_descriptions.insert(id, fetched);
+            });
+        }));
+    }
+
+    /// Advance to the preloaded next Spotlight game, smoothly crossfading the
+    /// hero artwork and queuing/preloading the following game's description.
     pub(super) fn pick_next_spotlight(&mut self, cx: &mut Context<Self>) {
         let pool = self.spotlight_pool(cx);
         if pool.is_empty() {
             self.spotlight_game = None;
+            self.spotlight_next = None;
             return;
         }
-        self.spotlight_salt = self.spotlight_salt.wrapping_add(1);
         self.spotlight_trailer_on = false;
-        let cur_id = self.spotlight_game.as_ref().map(|g| g.id());
-        let mut ix = pseudo_random_index(pool.len(), self.spotlight_salt);
-        if pool.len() > 1 && cur_id.as_ref() == Some(&pool[ix].id()) {
-            ix = (ix + 1) % pool.len();
+        if let Some(prev) = self.spotlight_game.take() {
+            if self.spotlight_history.len() >= 24 {
+                self.spotlight_history.remove(0);
+            }
+            self.spotlight_history.push(prev);
         }
-        let chosen = pool[ix].clone();
-        self.spotlight_game = Some(chosen.clone());
+        let chosen = self
+            .spotlight_next
+            .take()
+            .filter(|g| pool.iter().any(|p| p.id() == g.id()))
+            .or_else(|| {
+                let last_id = self.spotlight_history.last().map(|g| g.id());
+                self.pick_random_excluding(&pool, last_id.as_ref())
+            });
+        self.spotlight_game = chosen.clone();
+        if let Some(g) = chosen
+            && self.tab == Tab::Spotlight
+            && self.page.is_none()
+        {
+            self.replace_hero(Some(g));
+            self.ensure_home_description(cx);
+        }
+        self.queue_next_spotlight(&pool, cx);
+    }
+
+    /// Step backward to the previously shown Spotlight game (or pick a fresh
+    /// random one if history is empty).
+    pub(super) fn pick_prev_spotlight(&mut self, cx: &mut Context<Self>) {
+        self.spotlight_trailer_on = false;
+        let Some(prev) = self.spotlight_history.pop() else {
+            self.pick_next_spotlight(cx);
+            return;
+        };
+        if let Some(cur) = self.spotlight_game.replace(prev.clone()) {
+            self.spotlight_next = Some(cur);
+        }
         if self.tab == Tab::Spotlight && self.page.is_none() {
-            self.replace_hero(Some(chosen));
+            self.replace_hero(Some(prev));
             self.ensure_home_description(cx);
         }
     }
@@ -109,6 +205,8 @@ impl BigPictureView {
         let key = irori_ui_bigpicture::look::spotlight_source_key();
         if self.spotlight_source_key != key || self.spotlight_game.is_none() {
             self.spotlight_source_key = key;
+            self.spotlight_history.clear();
+            self.spotlight_next = None;
             self.pick_next_spotlight(cx);
         }
     }
@@ -124,8 +222,6 @@ impl BigPictureView {
         let action = main_action(state);
         let details_id = game.id();
         let trailer_on = self.spotlight_trailer_on;
-        // Show controller-aware button glyphs (e.g. X/A/Y on Xbox, □/✕/△ on PS)
-        // ONLY when a physical controller is currently connected.
         let connected_kind = irori_ui::gamepad::model(cx)
             .and_then(|p| p.read(cx).primary().map(|i| i.kind));
 
@@ -173,35 +269,35 @@ impl BigPictureView {
 
         let play_btn = pill_btn(
             "bp-spotlight-play",
-            0,
+            ACT_PLAY,
             true,
             GamepadInput::Alt,
             action.label(),
             cx,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.spotlight_actions_ix = Some(0);
+            this.spotlight_actions_ix = Some(ACT_PLAY);
             this.quick_action(window, cx);
             this.focus.focus(window, cx);
         }));
 
         let details_btn = pill_btn(
             "bp-spotlight-details",
-            1,
+            ACT_DETAILS,
             false,
             GamepadInput::Confirm,
             t("bigpicture.hint.details"),
             cx,
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            this.spotlight_actions_ix = Some(1);
+            this.spotlight_actions_ix = Some(ACT_DETAILS);
             this.open_page(details_id.clone(), cx);
             this.focus.focus(window, cx);
         }));
 
         let trailer_btn = pill_btn(
             "bp-spotlight-trailer",
-            2,
+            ACT_TRAILER,
             false,
             GamepadInput::Search,
             if trailer_on {
@@ -212,7 +308,7 @@ impl BigPictureView {
             cx,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.spotlight_actions_ix = Some(2);
+            this.spotlight_actions_ix = Some(ACT_TRAILER);
             this.spotlight_trailer_on = !this.spotlight_trailer_on;
             cx.notify();
             this.focus.focus(window, cx);
@@ -228,10 +324,43 @@ impl BigPictureView {
             .into_any_element()
     }
 
+    fn render_edge_arrow(
+        &self,
+        id: &'static str,
+        icon: IconName,
+        focused: bool,
+        c: Colors,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let fg = if focused { c.background } else { c.foreground };
+        div()
+            .id(id)
+            .role(Role::Button)
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(rems(2.75))
+            .rounded_full()
+            .bg(if focused {
+                c.ring
+            } else {
+                c.background.opacity(0.55)
+            })
+            .border_2()
+            .border_color(if focused {
+                c.ring
+            } else {
+                c.foreground.opacity(0.24)
+            })
+            .text_color(fg)
+            .when(focused, |d| d.shadow_md())
+            .child(Icon::new(icon).size(rems(1.35)).text_color(fg))
+    }
+
     /// Render the minimalist Netflix-style Spotlight landing screen: full-bleed
     /// hero backdrop with ONLY the clearlogo (or title) and description at
-    /// bottom-left, plus bottom-right Play/Install, Details, and Trailer buttons
-    /// revealed when the user presses Down.
+    /// bottom-left, plus bottom-right Play/Install, Details, Trailer, and
+    /// left/right edge carousel arrows revealed when the user presses Down.
     pub(super) fn render_spotlight_landing(
         &mut self,
         c: Colors,
@@ -256,22 +385,78 @@ impl BigPictureView {
             game.as_ref()
                 .map(|g| self.render_spotlight_actions(g, ix, c, cx))
         });
-        h_flex()
+
+        let left_arrow = show_actions.map(|ix| {
+            div()
+                .absolute()
+                .left(rems(1.25))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    self.render_edge_arrow(
+                        "bp-spotlight-prev",
+                        IconName::ChevronLeft,
+                        ix == ACT_PREV,
+                        c,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.spotlight_actions_ix = Some(ACT_PREV);
+                        this.pick_prev_spotlight(cx);
+                        cx.notify();
+                        this.focus.focus(window, cx);
+                    })),
+                )
+        });
+
+        let right_arrow = show_actions.map(|ix| {
+            div()
+                .absolute()
+                .right(rems(1.25))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    self.render_edge_arrow(
+                        "bp-spotlight-next",
+                        IconName::ChevronRight,
+                        ix == ACT_NEXT,
+                        c,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.spotlight_actions_ix = Some(ACT_NEXT);
+                        this.pick_next_spotlight(cx);
+                        cx.notify();
+                        this.focus.focus(window, cx);
+                    })),
+                )
+        });
+
+        div()
             .id("bp-spotlight-landing")
+            .relative()
             .size_full()
-            .items_end()
-            .justify_between()
-            .gap_6()
-            .px(rems(m.gutter))
-            .pb(rems(2.2))
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .justify_end()
-                    .children(hero_block),
+                h_flex()
+                    .size_full()
+                    .items_end()
+                    .justify_between()
+                    .gap_6()
+                    .px(rems(m.gutter))
+                    .pb(rems(2.2))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .justify_end()
+                            .children(hero_block),
+                    )
+                    .when_some(actions, |d, a| d.child(a)),
             )
-            .when_some(actions, |d, a| d.child(a))
+            .when_some(left_arrow, |d, a| d.child(a))
+            .when_some(right_arrow, |d, a| d.child(a))
             .into_any_element()
     }
 
@@ -289,7 +474,7 @@ impl BigPictureView {
                     cx.notify();
                 }
                 GamepadInput::Right => {
-                    self.spotlight_actions_ix = Some((ix + 1).min(2));
+                    self.spotlight_actions_ix = Some((ix + 1).min(ACT_NEXT));
                     cx.notify();
                 }
                 GamepadInput::Up | GamepadInput::Back => {
@@ -298,14 +483,22 @@ impl BigPictureView {
                     cx.notify();
                 }
                 GamepadInput::Confirm => match ix {
-                    0 => self.quick_action(window, cx),
-                    1 => {
+                    ACT_PREV => {
+                        self.pick_prev_spotlight(cx);
+                        cx.notify();
+                    }
+                    ACT_PLAY => self.quick_action(window, cx),
+                    ACT_DETAILS => {
                         if let Some(id) = self.spotlight_game.as_ref().map(|g| g.id()) {
                             self.open_page(id, cx);
                         }
                     }
-                    2 => {
+                    ACT_TRAILER => {
                         self.spotlight_trailer_on = !self.spotlight_trailer_on;
+                        cx.notify();
+                    }
+                    ACT_NEXT => {
+                        self.pick_next_spotlight(cx);
                         cx.notify();
                     }
                     _ => {}
@@ -314,7 +507,7 @@ impl BigPictureView {
                     self.quick_action(window, cx);
                 }
                 GamepadInput::Search => {
-                    self.spotlight_actions_ix = Some(2);
+                    self.spotlight_actions_ix = Some(ACT_TRAILER);
                     self.spotlight_trailer_on = !self.spotlight_trailer_on;
                     cx.notify();
                 }
@@ -324,11 +517,15 @@ impl BigPictureView {
         }
         match input {
             GamepadInput::Down => {
-                // Reveal bottom-right Play/Install, Details, and Trailer actions.
-                self.spotlight_actions_ix = Some(0);
+                // Reveal bottom-right Play/Install, Details, Trailer + Left/Right edge arrows.
+                self.spotlight_actions_ix = Some(ACT_PLAY);
                 cx.notify();
             }
-            GamepadInput::Left | GamepadInput::Right => {
+            GamepadInput::Left => {
+                self.pick_prev_spotlight(cx);
+                cx.notify();
+            }
+            GamepadInput::Right => {
                 self.pick_next_spotlight(cx);
                 cx.notify();
             }

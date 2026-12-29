@@ -399,9 +399,14 @@ pub struct BigPictureView {
     trailer_lookup_task: Option<Task<()>>,
     /// Neutral Netflix-style Spotlight landing game + auto-rotation state.
     spotlight_game: Option<Arc<GameInfo>>,
+    /// Pre-selected next Spotlight game whose description is already preloaded.
+    spotlight_next: Option<Arc<GameInfo>>,
+    /// History of previously shown Spotlight games for the left-edge `<` button.
+    spotlight_history: Vec<Arc<GameInfo>>,
+    spotlight_preload_task: Option<Task<()>>,
     spotlight_source_key: String,
     spotlight_salt: u64,
-    /// When `Some(ix)`, bottom-right Spotlight actions (`0` Play/Install, `1` Details, `2` Trailer) are visible & focused.
+    /// When `Some(ix)`, Spotlight controls are visible (`0` Prev, `1` Play/Install, `2` Details, `3` Trailer, `4` Next).
     spotlight_actions_ix: Option<usize>,
     /// True when the user explicitly clicked/pressed Trailer on Spotlight.
     pub(super) spotlight_trailer_on: bool,
@@ -702,6 +707,9 @@ impl BigPictureView {
             home_desc_task: None,
             trailer_lookup_task: None,
             spotlight_game: None,
+            spotlight_next: None,
+            spotlight_history: Vec::new(),
+            spotlight_preload_task: None,
             spotlight_source_key: irori_ui_bigpicture::look::spotlight_source_key(),
             spotlight_salt: 0,
             spotlight_actions_ix: None,
