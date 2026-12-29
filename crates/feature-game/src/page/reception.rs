@@ -127,8 +127,8 @@ impl GamePage {
         };
         let verdict = t(verdict_key(reviews.score));
         let label: gpui_kit::SharedString = match reviews.percent() {
-            Some(pct) => format!("{verdict} · {pct}%").into(),
-            None => verdict,
+            Some(pct) => format!("Steam · {verdict} · {pct}%").into(),
+            None => format!("Steam · {verdict}").into(),
         };
         Some(
             pill_div(label, tone, Some(icon), false, cx)
