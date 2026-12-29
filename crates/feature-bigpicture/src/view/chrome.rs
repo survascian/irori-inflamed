@@ -71,6 +71,14 @@ impl BigPictureView {
 
     fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
         let current = self.tab == tab;
+        let tab_ix = match tab {
+            Tab::Home => 0,
+            Tab::Library => 1,
+        };
+        let focused = self.tab == Tab::Home
+            && self.page.is_none()
+            && self.overlay.is_none()
+            && self.home_focus == super::HomeFocus::HeaderBar(tab_ix);
         v_flex()
             .id(match tab {
                 Tab::Home => "bp-tab-home",
@@ -85,10 +93,17 @@ impl BigPictureView {
             .items_center()
             .justify_center()
             .rounded_md()
+            .border_2()
+            .border_color(if focused {
+                c.ring
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .when(focused, |d| d.bg(c.foreground.opacity(0.10)))
             .cursor_pointer()
             .text_lg()
             .map(|d| {
-                if current {
+                if current || focused {
                     d.font_bold().text_color(c.foreground)
                 } else {
                     d.font_semibold()
@@ -104,7 +119,12 @@ impl BigPictureView {
             }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.page = None;
-                this.set_tab(tab, cx);
+                if this.tab == tab && tab == Tab::Home {
+                    this.home_focus = super::HomeFocus::HeaderBar(0);
+                    cx.notify();
+                } else {
+                    this.set_tab(tab, cx);
+                }
                 this.focus.focus(window, cx);
             }))
             .into_any_element()

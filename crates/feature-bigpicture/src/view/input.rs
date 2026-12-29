@@ -242,6 +242,35 @@ impl BigPictureView {
             return;
         }
         let layout = self.look.layout();
+        if let HomeFocus::HeaderBar(ix) = self.home_focus {
+            let count = Tab::ALL.len();
+            match input {
+                GamepadInput::Left => {
+                    self.home_focus = HomeFocus::HeaderBar(ix.saturating_sub(1));
+                    cx.notify();
+                }
+                GamepadInput::Right => {
+                    self.home_focus = HomeFocus::HeaderBar((ix + 1).min(count.saturating_sub(1)));
+                    cx.notify();
+                }
+                GamepadInput::Down | GamepadInput::Back => {
+                    self.home_focus = HomeFocus::Games;
+                    cx.notify();
+                }
+                GamepadInput::Confirm => {
+                    if let Some(&target_tab) = Tab::ALL.get(ix)
+                        && target_tab != self.tab
+                    {
+                        self.set_tab(target_tab, cx);
+                    } else {
+                        self.home_focus = HomeFocus::Games;
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         if uses_shelf_rail(layout) {
             match self.home_focus {
                 HomeFocus::ShelfBar => {
@@ -257,6 +286,10 @@ impl BigPictureView {
                             if self.grid.apply(mv, &lens) {
                                 self.after_focus_change(cx);
                             }
+                        }
+                        GamepadInput::Up => {
+                            self.home_focus = HomeFocus::HeaderBar(0);
+                            cx.notify();
                         }
                         GamepadInput::Down | GamepadInput::Confirm | GamepadInput::Back => {
                             self.home_focus = HomeFocus::Games;
@@ -292,8 +325,10 @@ impl BigPictureView {
                     GamepadInput::Up => {
                         if self.rows.len() > 1 {
                             self.home_focus = HomeFocus::ShelfBar;
-                            cx.notify();
+                        } else {
+                            self.home_focus = HomeFocus::HeaderBar(0);
                         }
+                        cx.notify();
                         return;
                     }
                     GamepadInput::Down => {
@@ -305,7 +340,7 @@ impl BigPictureView {
                     }
                     _ => {}
                 },
-                HomeFocus::Games => {}
+                HomeFocus::Games | HomeFocus::HeaderBar(_) => {}
             }
         }
 
@@ -376,6 +411,11 @@ impl BigPictureView {
         } else {
             self.grid.apply(grid_move(layout, dir), &lens)
         };
+        if !moved && dir == Dir::Up && self.home_focus == HomeFocus::Games {
+            self.home_focus = HomeFocus::HeaderBar(0);
+            cx.notify();
+            return;
+        }
         if moved {
             if self.grid.focused(&lens).map(|(r, _)| r) != prev_row {
                 self.clear_home_search(window, cx);

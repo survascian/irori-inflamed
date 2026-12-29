@@ -209,6 +209,9 @@ pub enum HomeFocus {
     Games,
     ShelfBar,
     DockBar(usize),
+    /// Neutral focus resting on the top header tabs (`0` = Home, `1` = Library):
+    /// keeps the focused game's hero background without playing its trailer.
+    HeaderBar(usize),
 }
 
 /// What covers the screen above the tabs and pages.
