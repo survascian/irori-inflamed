@@ -366,6 +366,8 @@ impl BigPictureView {
             GamepadInput::Back => {
                 if !self.home_search.query.is_empty() || self.home_search.row_id.is_some() {
                     self.clear_home_search(window, cx);
+                } else if !irori_core::platform::in_standalone_session() {
+                    crate::exit_big_picture(cx);
                 }
                 return;
             }

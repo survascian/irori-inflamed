@@ -537,6 +537,11 @@ impl BigPictureView {
                     self.open_page(id, cx);
                 }
             }
+            GamepadInput::Back => {
+                if !irori_core::platform::in_standalone_session() {
+                    crate::exit_big_picture(cx);
+                }
+            }
             _ => {}
         }
     }
