@@ -4,14 +4,68 @@
 //! every theme the way an icon does. A brand without a mark there is named
 //! in text instead.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use irori_core::Runner;
+use irori_core::{Paths, Runner};
 
 const STORE_LOGOS_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/store_logos.zst"));
 
 static STORE_SVGS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+static CUSTOM_SVGS: OnceLock<Mutex<HashMap<String, Option<&'static [u8]>>>> = OnceLock::new();
+
+/// Built-in monochrome Xbox sphere mark (`24×24`, inherits `currentColor`).
+pub const XBOX_SVG: &[u8] = br#"<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.373 0 0 5.373 0 12c0 6.627 5.373 12 12 12 6.627 0 12-5.373 12-12 0-6.627-5.373-12-12-12zm4.826 3.553c.79.39 1.52.893 2.164 1.49-2.203-1.087-4.74-.144-6.99 1.38-2.25-1.524-4.787-2.467-6.99-1.38.644-.597 1.374-1.1 2.164-1.49C9.04 2.66 10.75 2.52 12 3.31c1.25-.79 2.96-.65 4.826.243zm-12.11 2.64c1.737.09 3.635 1.157 5.475 2.93C7.224 12.19 5.016 15.86 4.74 18.67A10.17 10.17 0 0 1 1.8 12c0-2.16.675-4.162 1.825-5.807.35-.02.718-.018 1.09 0zm14.568 0c.372-.018.74-.02 1.09 0A10.17 10.17 0 0 1 22.2 12c0 2.567-.95 4.91-2.517 6.7-.276-2.81-2.484-6.48-5.45-9.577 1.84-1.773 3.738-2.84 5.45-2.93zM12 11.12c3.275 3.163 5.71 7.015 5.955 9.615A10.14 10.14 0 0 1 12 22.2a10.14 10.14 0 0 1-5.955-1.465C6.29 18.135 8.725 14.283 12 11.12z"/></svg>"#;
+
+/// Load a user-imported custom SVG icon from `<config>/store-icons/<slug>.svg`,
+/// cached once per slug per session.
+pub fn custom_store_svg(slug: &str) -> Option<&'static [u8]> {
+    let key = slug.trim().to_ascii_lowercase();
+    if key.is_empty() {
+        return None;
+    }
+    let cache = CUSTOM_SVGS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(cached) = guard.get(&key)
+    {
+        return *cached;
+    }
+    let path = Paths::get()
+        .config
+        .join("store-icons")
+        .join(format!("{key}.svg"));
+    let loaded = std::fs::read(&path)
+        .ok()
+        .filter(|bytes| !bytes.is_empty())
+        .map(|bytes| -> &'static [u8] { Box::leak(bytes.into_boxed_slice()) });
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, loaded);
+    }
+    loaded
+}
+
+/// Custom user SVG override for `runner`, checking `<config>/store-icons/`.
+pub fn custom_runner_svg(runner: &Runner) -> Option<&'static [u8]> {
+    match runner {
+        Runner::Sideload => custom_store_svg("other").or_else(|| custom_store_svg("sideload")),
+        Runner::Recomp => custom_store_svg("recomp"),
+        Runner::Xbox => custom_store_svg("xbox"),
+        Runner::Steam => custom_store_svg("steam"),
+        Runner::Legendary => custom_store_svg("epicgames").or_else(|| custom_store_svg("epic")),
+        Runner::Gog => custom_store_svg("gog"),
+        Runner::Itch => custom_store_svg("itch"),
+        Runner::GameJolt => custom_store_svg("gamejolt"),
+        Runner::Psn => custom_store_svg("playstation").or_else(|| custom_store_svg("psn")),
+        Runner::Nile => custom_store_svg("amazon").or_else(|| custom_store_svg("nile")),
+        Runner::Zoom => custom_store_svg("zoom"),
+        Runner::Emulation => custom_store_svg("emulation"),
+        Runner::Launchers => custom_store_svg("launchers"),
+        Runner::BattleNet => custom_store_svg("battlenet"),
+        Runner::Extension(id) => custom_store_svg(id),
+    }
+}
 
 /// A brand Irori has a mark for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -240,13 +294,41 @@ impl StoreLogo {
     }
 }
 
+/// Full bare icon for a store or launcher mark over cover art (including
+/// user-imported SVGs from `<config>/store-icons/`, Xbox, Other, and Recomp).
+pub fn runner_cover_icon(runner: &Runner) -> Option<Icon> {
+    if let Some(svg) = custom_runner_svg(runner) {
+        return Some(Icon::empty().data(svg));
+    }
+    if let Some(logo) = StoreLogo::of_runner(runner) {
+        return Some(logo.icon());
+    }
+    match runner {
+        Runner::Xbox => Some(Icon::empty().data(XBOX_SVG)),
+        Runner::Sideload => Some(Icon::new(IconName::Gamepad2)),
+        Runner::Recomp => Some(Icon::new(IconName::Wrench)),
+        _ => None,
+    }
+}
+
+/// Full bare icon for a third-party launcher id over cover art.
+pub fn launcher_cover_icon(id: &str) -> Option<Icon> {
+    if let Some(svg) = custom_store_svg(id) {
+        return Some(Icon::empty().data(svg));
+    }
+    if let Some(logo) = StoreLogo::of_launcher(id) {
+        return Some(logo.icon());
+    }
+    if id.eq_ignore_ascii_case("xbox") {
+        return Some(Icon::empty().data(XBOX_SVG));
+    }
+    None
+}
+
 /// `runner`'s mark as an icon, else `fallback`: what store cards and
 /// buttons show beside a store's name.
 pub fn runner_icon(runner: &Runner, fallback: impl Into<Icon>) -> Icon {
-    match StoreLogo::of_runner(runner) {
-        Some(logo) => logo.icon(),
-        None => fallback.into(),
-    }
+    runner_cover_icon(runner).unwrap_or_else(|| fallback.into())
 }
 
 #[cfg(test)]

@@ -8,7 +8,9 @@ use gpui_kit::{
     Styled as _, div, px, rems,
 };
 use irori_core::GameId;
-use irori_ui::components::{BadgeMark, StoreBadge, StoreLogo};
+use irori_ui::components::{
+    BadgeMark, StoreBadge, launcher_cover_icon, runner_cover_icon,
+};
 
 /// The primary tags shown on a cover: the first two Steam store tags
 /// (falling back to store genres), keeping the strip compact.
@@ -59,12 +61,12 @@ pub(super) fn tag_chips_overlay(
 /// silhouette drop shadow for legibility over light or dark art; text-only
 /// marks (`Amazon`, `ZOOM`, emulators) keep a compact pill.
 pub(super) fn cover_store_mark(mark: BadgeMark, scrim: Hsla) -> AnyElement {
-    let logo = match &mark {
-        BadgeMark::Store(runner) => StoreLogo::of_runner(runner),
-        BadgeMark::Launcher(id) => StoreLogo::of_launcher(id),
+    let make_icon = || match &mark {
+        BadgeMark::Store(runner) => runner_cover_icon(runner),
+        BadgeMark::Launcher(id) => launcher_cover_icon(id),
         BadgeMark::Emulator { .. } => None,
     };
-    let Some(logo) = logo else {
+    let Some(fg_icon) = make_icon() else {
         return div()
             .rounded_md()
             .bg(scrim)
@@ -73,10 +75,8 @@ pub(super) fn cover_store_mark(mark: BadgeMark, scrim: Hsla) -> AnyElement {
     };
     let size = rems(1.25);
     let halo = |dx: f32, dy: f32, alpha: f32| {
-        div().absolute().top(px(dy)).left(px(dx)).child(
-            logo.icon()
-                .size(size)
-                .text_color(gpui_kit::black().opacity(alpha)),
+        div().absolute().top(px(dy)).left(px(dx)).children(
+            make_icon().map(|ic| ic.size(size).text_color(gpui_kit::black().opacity(alpha))),
         )
     };
     div()
@@ -92,7 +92,7 @@ pub(super) fn cover_store_mark(mark: BadgeMark, scrim: Hsla) -> AnyElement {
                 .absolute()
                 .top(px(0.))
                 .left(px(0.))
-                .child(logo.icon().size(size).text_color(gpui_kit::white())),
+                .child(fg_icon.size(size).text_color(gpui_kit::white())),
         )
         .into_any_element()
 }

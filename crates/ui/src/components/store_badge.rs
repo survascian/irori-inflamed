@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 
+use super::store_logo::{XBOX_SVG, custom_runner_svg, custom_store_svg};
 use super::StoreLogo;
 
 /// Badges a cover shows before the rest become "+N".
@@ -67,7 +68,10 @@ fn launcher_label(id: &str) -> &'static str {
 enum BadgeIcon {
     /// A brand's mark, which names the store on its own.
     Logo(StoreLogo),
-    Joystick,
+    /// A built-in or user-imported monochrome SVG mark.
+    Svg(&'static [u8]),
+    /// A named built-in icon (e.g. Other / Recomp / Emulator fallback).
+    Named(IconName),
 }
 
 /// Visual scale of a [`StoreBadge`]. Compact keeps covers uncluttered; medium
@@ -91,9 +95,17 @@ pub struct StoreBadge {
 
 impl StoreBadge {
     pub fn new(runner: &Runner) -> Self {
-        match StoreLogo::of_runner(runner) {
-            Some(logo) => Self::logo(logo),
-            None => Self::text(runner.short_name()),
+        if let Some(svg) = custom_runner_svg(runner) {
+            return Self::svg(svg);
+        }
+        if let Some(logo) = StoreLogo::of_runner(runner) {
+            return Self::logo(logo);
+        }
+        match runner {
+            Runner::Xbox => Self::svg(XBOX_SVG),
+            Runner::Sideload => Self::named(IconName::Gamepad2),
+            Runner::Recomp => Self::named(IconName::Wrench),
+            _ => Self::text(runner.short_name()),
         }
     }
 
@@ -109,6 +121,22 @@ impl StoreBadge {
         Self {
             label: None,
             icon: Some(BadgeIcon::Logo(logo)),
+            size: BadgeSize::Compact,
+        }
+    }
+
+    fn svg(data: &'static [u8]) -> Self {
+        Self {
+            label: None,
+            icon: Some(BadgeIcon::Svg(data)),
+            size: BadgeSize::Compact,
+        }
+    }
+
+    fn named(name: IconName) -> Self {
+        Self {
+            label: None,
+            icon: Some(BadgeIcon::Named(name)),
             size: BadgeSize::Compact,
         }
     }
@@ -129,17 +157,24 @@ impl StoreBadge {
     pub fn mark(mark: BadgeMark) -> Self {
         match mark {
             BadgeMark::Store(runner) => Self::new(&runner),
-            BadgeMark::Launcher(id) => match StoreLogo::of_launcher(&id) {
-                Some(logo) => Self::logo(logo),
-                None => Self::text(launcher_label(&id)),
-            },
+            BadgeMark::Launcher(id) => {
+                if let Some(svg) = custom_store_svg(&id) {
+                    Self::svg(svg)
+                } else if let Some(logo) = StoreLogo::of_launcher(&id) {
+                    Self::logo(logo)
+                } else if id.eq_ignore_ascii_case("xbox") {
+                    Self::svg(XBOX_SVG)
+                } else {
+                    Self::text(launcher_label(&id))
+                }
+            }
             // The emulator's name stays beside its mark: it also names the
             // core RetroArch plays the game with.
             BadgeMark::Emulator { name, engine } => Self {
                 label: Some(name),
                 icon: Some(match engine.as_deref().and_then(StoreLogo::of_engine) {
                     Some(logo) => BadgeIcon::Logo(logo),
-                    None => BadgeIcon::Joystick,
+                    None => BadgeIcon::Named(IconName::Joystick),
                 }),
                 size: BadgeSize::Compact,
             },
@@ -161,7 +196,8 @@ impl RenderOnce for StoreBadge {
         };
         let icon = self.icon.map(|icon| match icon {
             BadgeIcon::Logo(logo) => size_icon(logo.icon()),
-            BadgeIcon::Joystick => size_icon(Icon::new(IconName::Joystick)),
+            BadgeIcon::Svg(data) => size_icon(Icon::empty().data(data)),
+            BadgeIcon::Named(name) => size_icon(Icon::new(name)),
         });
         match self.size {
             BadgeSize::Compact => Tag::secondary().xsmall().outline().font_medium().child(
@@ -233,11 +269,21 @@ mod tests {
         let ubisoft = StoreBadge::mark(BadgeMark::Launcher("ubisoft".into()));
         assert_eq!(ubisoft.icon, Some(BadgeIcon::Logo(StoreLogo::Ubisoft)));
         let xbox = StoreBadge::mark(BadgeMark::Launcher("xbox".into()));
-        assert_eq!((xbox.icon, xbox.label), (None, Some("Xbox".into())));
+        assert_eq!((xbox.icon, xbox.label), (Some(BadgeIcon::Svg(XBOX_SVG)), None));
         let taptap = StoreBadge::mark(BadgeMark::Launcher("taptap".into()));
         assert_eq!(
             (taptap.icon, taptap.label),
             (Some(BadgeIcon::Logo(StoreLogo::TapTap)), None)
+        );
+        let sideload = StoreBadge::new(&Runner::Sideload);
+        assert_eq!(
+            (sideload.icon, sideload.label),
+            (Some(BadgeIcon::Named(IconName::Gamepad2)), None)
+        );
+        let recomp = StoreBadge::new(&Runner::Recomp);
+        assert_eq!(
+            (recomp.icon, recomp.label),
+            (Some(BadgeIcon::Named(IconName::Wrench)), None)
         );
         let retroarch = StoreBadge::mark(BadgeMark::Emulator {
             name: "RetroArch · Snes9x".into(),
@@ -249,6 +295,6 @@ mod tests {
             name: "SNES".into(),
             engine: None,
         });
-        assert_eq!(system.icon, Some(BadgeIcon::Joystick));
+        assert_eq!(system.icon, Some(BadgeIcon::Named(IconName::Joystick)));
     }
 }

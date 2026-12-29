@@ -454,7 +454,23 @@ impl LibraryView {
             .when(draw_badges, |el| {
                 let row = badge_row(irori_ui::copies::badge_marks(game, cx), MAX_BADGES);
                 let badge_key = key.clone();
-                el.child(
+                el.when(active, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .w(rems(5.5))
+                            .h(rems(3.75))
+                            .rounded_tl(radius)
+                            .bg(linear_gradient(
+                                135.,
+                                linear_color_stop(gpui_kit::black().opacity(0.55), 0.0),
+                                linear_color_stop(gpui_kit::black().opacity(0.0), 0.72),
+                            )),
+                    )
+                })
+                .child(
                     h_flex()
                         .debug_selector(move || format!("tile-badges:{badge_key}"))
                         .absolute()
