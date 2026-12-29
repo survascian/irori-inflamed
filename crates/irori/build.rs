@@ -8,18 +8,18 @@
 
 fn main() {
     #[cfg(windows)]
-    windows::embed("irori.exe", "Irori game launcher");
+    windows::embed("irori-modded.exe", "Irori game launcher (Modded)");
 }
 
 #[cfg(windows)]
 mod windows {
     pub fn embed(file_name: &str, description: &str) {
-        println!("cargo:rerun-if-changed=../../packaging/irori.ico");
+        println!("cargo:rerun-if-changed=../../packaging/irori-modded.ico");
         let mut resource = winresource::WindowsResource::new();
         // FileVersion and ProductVersion come from the package version.
         resource
-            .set_icon("../../packaging/irori.ico")
-            .set("ProductName", "Irori")
+            .set_icon("../../packaging/irori-modded.ico")
+            .set("ProductName", "Irori Modded")
             .set("FileDescription", description)
             .set("CompanyName", "Irori developers")
             .set("LegalCopyright", "Irori developers. GPL-3.0-or-later.")
