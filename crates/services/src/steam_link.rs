@@ -959,6 +959,12 @@ impl Backend {
         if !self.ensure_ytdlp_for_trailer().await {
             return None;
         }
+        // Serialize IGDB + yt-dlp trailer resolution so at most one yt-dlp
+        // process runs at a time and never starves BGM or image decoding.
+        static YTDLP_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let Ok(_permit) = YTDLP_SEM.acquire().await else {
+            return None;
+        };
         // 1. Try IGDB official game videos if IGDB is enabled & matches.
         if let Some(client) = self.igdb_enabled_client().await
             && let Ok(Some(igdb_game)) = self.igdb_game(&game).await

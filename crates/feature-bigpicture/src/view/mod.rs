@@ -394,6 +394,8 @@ pub struct BigPictureView {
     /// Cached plain-text descriptions fetched via `extra_info` for dashboard focus.
     home_descriptions: std::collections::HashMap<GameId, Option<String>>,
     home_desc_task: Option<Task<()>>,
+    /// Debounced, cancellable trailer URL lookup for the focused dashboard game.
+    trailer_lookup_task: Option<Task<()>>,
     /// Preview generation for which trailer cinema mode hid the dashboard UI,
     /// so we animate it smoothly back in when the trailer loops or input arrives.
     cinema_hid_gen: Option<u64>,
@@ -665,6 +667,7 @@ impl BigPictureView {
             hero_task: None,
             home_descriptions: std::collections::HashMap::new(),
             home_desc_task: None,
+            trailer_lookup_task: None,
             cinema_hid_gen: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),

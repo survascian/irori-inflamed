@@ -292,8 +292,14 @@ impl BigPictureView {
         }
         let b = irori_ui::backend(cx);
         let id_clone = id.clone();
-        let req = irori_ui::run(cx, async move { b.extra_info(&id_clone).await });
         self.home_desc_task = Some(cx.spawn(async move |this, cx| {
+            // Brief settle delay so fast scrolling never floods Tokio with extra_info fetches.
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(220))
+                .await;
+            let req = cx.update(|cx| {
+                irori_ui::run(cx, async move { b.extra_info(&id_clone).await }).abort_on_drop()
+            });
             let extra = req.await;
             let fetched = extra.ok().and_then(|e| {
                 [e.short_description.as_deref(), e.description.as_deref()]

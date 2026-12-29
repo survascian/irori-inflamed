@@ -262,6 +262,7 @@ impl BigPictureView {
             c.set_game_page_audio(Surface::BigPicture, None, cx);
         });
         if self.tab != Tab::Home || self.home_focus != HomeFocus::Games || blocking_overlay {
+            self.trailer_lookup_task = None;
             ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
             return;
         }
@@ -278,8 +279,8 @@ impl BigPictureView {
         // Direct HTTPS store or IGDB/YouTube trailer fallback when no local video exists.
         let (remote_url, remote_audio_url) =
             if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
-                self.prefetch_neighbor_trailers(width, cx);
                 if steady {
+                    self.prefetch_neighbor_trailers(width, cx);
                     self.warm_steady_neighbors(
                         width,
                         prefs.preview_sound && !ctrl.read(cx).is_muted(),
@@ -291,6 +292,7 @@ impl BigPictureView {
                     None => (None, None),
                 }
             } else {
+                self.trailer_lookup_task = None;
                 (None, None)
             };
 

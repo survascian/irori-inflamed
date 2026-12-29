@@ -49,10 +49,8 @@ pub(super) fn cancel_neighbor_warm() {
 #[derive(Clone)]
 enum CacheEntry {
     /// Checked as an unfocused neighbor (cached links only); still eligible
-    /// for on-demand Steam title matching once focused.
+    /// for on-demand lookup once focused.
     NeighborChecked,
-    /// Full focused lookup (including on-demand title match) in flight.
-    FocusedPending,
     /// Final resolved `(video_url, optional_audio_url)` (or `None` after focused lookup).
     Resolved(Option<(String, Option<String>)>),
 }
@@ -143,50 +141,58 @@ impl BigPictureView {
     }
 
     /// Cached direct HTTPS store or IGDB/YouTube trailer stream `(video, audio)`
-    /// for `id`. On a miss, kicks off an asynchronous lookup and notifies the
-    /// view when ready.
+    /// for `id`. On a miss, schedules a debounced (650 ms) and cancellable
+    /// asynchronous lookup so rapid scrolling spawns zero background processes
+    /// or network requests.
     pub(super) fn extra_trailer_stream(
-        &self,
+        &mut self,
         id: &GameId,
         width: u32,
         cx: &mut Context<Self>,
     ) -> Option<(String, Option<String>)> {
         let b = irori_ui::backend(cx);
         if b.working_offline() {
+            self.trailer_lookup_task = None;
             return None;
         }
         {
-            let mut guard = url_cache().lock();
-            match guard.get(id) {
-                Some(CacheEntry::Resolved(stream)) => return stream.clone(),
-                Some(CacheEntry::FocusedPending) => return None,
-                Some(CacheEntry::NeighborChecked) | None => {}
+            let guard = url_cache().lock();
+            if let Some(CacheEntry::Resolved(stream)) = guard.get(id) {
+                self.trailer_lookup_task = None;
+                return stream.clone();
             }
-            if guard.len() >= MAX_URL_CACHE {
-                guard.clear();
-            }
-            guard.insert(id.clone(), CacheEntry::FocusedPending);
         }
         let id_for_cache = id.clone();
-        let id = id.clone();
-        let task = irori_ui::run(cx, async move {
-            let stream = b.preview_trailer_stream(&id).await;
-            if let Some((ref u, _)) = stream {
-                hls::prefetch_playlists(u, width).await;
-            }
-            Ok(stream)
-        });
-        cx.spawn(async move |this, cx| {
-            let resolved = task.await.ok().flatten();
+        let id_req = id.clone();
+        self.trailer_lookup_task = Some(cx.spawn(async move |this, cx| {
+            // Wait until scrolling settles so passing dozens of games spawns zero
+            // yt-dlp / IGDB / Steam lookups and never starves BGM or clearlogos.
+            cx.background_executor()
+                .timer(Duration::from_millis(650))
+                .await;
+            let req = cx.update(|cx| {
+                irori_ui::run(cx, async move {
+                    let stream = b.preview_trailer_stream(&id_req).await;
+                    if let Some((ref u, _)) = stream {
+                        hls::prefetch_playlists(u, width).await;
+                    }
+                    Ok(stream)
+                })
+                .abort_on_drop()
+            });
+            let resolved = req.await.ok().flatten();
             let found = resolved.is_some();
-            url_cache()
-                .lock()
-                .insert(id_for_cache, CacheEntry::Resolved(resolved));
+            {
+                let mut guard = url_cache().lock();
+                if guard.len() >= MAX_URL_CACHE {
+                    guard.clear();
+                }
+                guard.insert(id_for_cache, CacheEntry::Resolved(resolved));
+            }
             if found {
                 this.update(cx, |_, cx| cx.notify()).ok();
             }
-        })
-        .detach();
+        }));
         None
     }
 
