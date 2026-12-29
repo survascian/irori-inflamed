@@ -29,6 +29,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::PageLoadEvent;
 
+pub mod backloggd;
 pub mod battlenet;
 mod context;
 mod extension_auth;
@@ -422,6 +423,13 @@ pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
     {
         args.next();
         return battlenet::main_services(args);
+    }
+    if args
+        .peek()
+        .is_some_and(|a| a == backloggd::BACKLOGGD_ACCOUNT_FLAG)
+    {
+        args.next();
+        return backloggd::main(args);
     }
     let args = match parse_args(args) {
         Ok(args) => args,

@@ -15,6 +15,7 @@ pub use irori_app_update::app_update;
 pub mod art_cache;
 mod artwork_fill;
 pub mod audio;
+pub mod backloggd;
 mod background;
 mod background_game;
 pub mod backup_paths;

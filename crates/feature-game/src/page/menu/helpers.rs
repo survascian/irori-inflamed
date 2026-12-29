@@ -221,6 +221,14 @@ pub(super) fn push_common_edit_items(
         IconName::Timer,
         crate::playtime_edit::open_playtime_dialog,
     );
+    let bl_id = (**id).clone();
+    b.push(
+        PopupMenuItem::new("Backloggd it…")
+            .icon(gpui_kit::component::Icon::new(IconName::Star))
+            .on_click(move |_, window, cx| {
+                irori_ui::backloggd::open_backloggd_dialog(bl_id.clone(), window, cx);
+            }),
+    );
     b.push_owned(
         include_links,
         "game.menu.links",
