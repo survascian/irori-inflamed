@@ -1555,6 +1555,140 @@ pub fn open_full_backloggd_webview(url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+static AVG_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, Option<(f32, String)>>>,
+> = std::sync::OnceLock::new();
+
+static STEAM_PCT_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, Option<(u8, String)>>>,
+> = std::sync::OnceLock::new();
+
+fn parse_backloggd_average(html: &str) -> Option<f32> {
+    if let Some(pos) = html.find("\"ratingValue\"")
+        && let Some(after) = html.get(pos + 13..)
+        && let Some(q1) = after.find('"')
+        && let Some(rest) = after.get(q1 + 1..)
+        && let Some(q2) = rest.find('"')
+        && let Some(num_s) = rest.get(..q2)
+        && let Ok(val) = num_s.trim().parse::<f32>()
+        && (0.5..=5.0).contains(&val)
+    {
+        return Some(val);
+    }
+    if let Some(pos) = html.find("<h1 class=\"text-center\">")
+        && let Some(after) = html.get(pos + 24..)
+        && let Some(end) = after.find("</h1>")
+        && let Some(num_s) = after.get(..end)
+        && let Ok(val) = num_s.trim().parse::<f32>()
+        && (0.5..=5.0).contains(&val)
+    {
+        return Some(val);
+    }
+    None
+}
+
+/// Fetch a game's Backloggd community average rating (`0.5..=5.0`) and page URL,
+/// cached in memory for the current session.
+pub async fn fetch_game_average_rating(
+    title: &str,
+    saved_slug: Option<&str>,
+) -> Option<(f32, String)> {
+    let cache_key = saved_slug
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("slug:{s}"))
+        .unwrap_or_else(|| format!("title:{}", normalize_title(title)));
+    let cache = AVG_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(cached) = guard.get(&cache_key)
+    {
+        return cached.clone();
+    }
+
+    let slug = if let Some(s) = saved_slug.map(str::trim).filter(|s| !s.is_empty()) {
+        s.to_owned()
+    } else {
+        let matches = search_games(title).await.ok()?;
+        let found = find_exact_match(title, &matches).or_else(|| {
+            let target = normalize_title(title);
+            matches
+                .into_iter()
+                .find(|m| normalize_title(&m.title) == target)
+        })?;
+        found.slug
+    };
+    let page_url = format!("https://backloggd.com/games/{}/", slug.trim_matches('/'));
+    let client = http_client().ok()?;
+    let resp = client
+        .get(&page_url)
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
+        .send()
+        .await
+        .ok()?;
+    let result = if resp.status().is_success() {
+        let html = resp.text().await.ok()?;
+        parse_backloggd_average(&html).map(|avg| (avg, page_url))
+    } else {
+        None
+    };
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cache_key, result.clone());
+    }
+    result
+}
+
+/// Fetch a game's overall Steam user review percentage (`0..=100`) and reviews URL,
+/// cached in memory for the current session.
+pub async fn fetch_steam_review_pct(appid: &str) -> Option<(u8, String)> {
+    let clean = appid.trim();
+    if clean.is_empty() || !clean.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let cache =
+        STEAM_PCT_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(cached) = guard.get(clean)
+    {
+        return cached.clone();
+    }
+
+    let client = http_client().ok()?;
+    let url = format!("https://store.steampowered.com/appreviews/{clean}");
+    let resp = client
+        .get(&url)
+        .query(&[
+            ("json", "1"),
+            ("language", "all"),
+            ("purchase_type", "all"),
+            ("num_per_page", "0"),
+        ])
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .ok()?;
+    let result = if resp.status().is_success() {
+        let val: serde_json::Value = resp.json().await.ok()?;
+        let summary = val.get("query_summary")?;
+        let total = summary.get("total_reviews")?.as_u64()?;
+        let positive = summary.get("total_positive")?.as_u64()?;
+        if total > 0 {
+            let pct = ((positive as f64 / total as f64) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u8;
+            let page_url = format!("https://store.steampowered.com/app/{clean}/#app_reviews_hash");
+            Some((pct, page_url))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(clean.to_owned(), result.clone());
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

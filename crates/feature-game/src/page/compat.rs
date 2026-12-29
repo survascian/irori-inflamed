@@ -675,11 +675,7 @@ impl GamePage {
                 .gap_3()
                 .flex_wrap()
                 .children(info.scores.iter().enumerate().map(|(ix, s)| {
-                    opt_link(
-                        ("compat-score", ix),
-                        s.url.as_deref(),
-                        format!("{} {}", s.source, s.score),
-                    )
+                    opt_link(("compat-score", ix), s.url.as_deref(), s.formatted())
                 }));
             rows.push(row(t("game.compat.scores"), line, cx));
         }

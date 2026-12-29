@@ -155,6 +155,8 @@ pub struct ReviewScore {
     pub source: String,
     pub score: u8,
     pub url: Option<String>,
+    /// Optional custom value display (e.g. `"4.5 ★"` for Backloggd, `"92%"` for Steam).
+    pub display: Option<String>,
 }
 
 impl ReviewScore {
@@ -163,6 +165,28 @@ impl ReviewScore {
             source: source.into(),
             score,
             url,
+            display: None,
+        }
+    }
+
+    pub fn with_display(
+        source: impl Into<String>,
+        score: u8,
+        display: impl Into<String>,
+        url: Option<String>,
+    ) -> Self {
+        Self {
+            source: source.into(),
+            score,
+            url,
+            display: Some(display.into()),
+        }
+    }
+
+    pub fn formatted(&self) -> String {
+        match &self.display {
+            Some(d) => format!("{} {d}", self.source),
+            None => format!("{} {}", self.source, self.score),
         }
     }
 }
