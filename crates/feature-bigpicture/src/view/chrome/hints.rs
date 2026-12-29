@@ -121,8 +121,14 @@ impl BigPictureView {
         let on_shelf_rail = self.tab == Tab::Home
             && uses_shelf_rail(self.look.layout())
             && self.home_focus == HomeFocus::ShelfBar;
+        let on_header_bar =
+            self.tab == Tab::Home && matches!(self.home_focus, HomeFocus::HeaderBar(_));
+        let showcase_cta_visible = self.tab == Tab::Home
+            && self.look.layout() == crate::layout::HomeLayout::Showcase
+            && self.home_focus == HomeFocus::Games;
         match (self.tab, self.library.focus) {
-            (Tab::Home, _) if on_shelf_rail => out.push(select()),
+            (Tab::Home, _) if on_shelf_rail || on_header_bar => out.push(select()),
+            (Tab::Home, _) if showcase_cta_visible => {}
             (Tab::Library, LibraryFocus::Chips(ix)) => {
                 out.push(one(
                     Confirm,
@@ -140,7 +146,7 @@ impl BigPictureView {
         }
         out.push(one(Search, "bigpicture.hint.search"));
         match self.tab {
-            Tab::Home if on_shelf_rail => out.push(back()),
+            Tab::Home if on_shelf_rail || on_header_bar => out.push(back()),
             Tab::Home if !self.home_search.query.is_empty() => {
                 out.push(one(Back, "bigpicture.osk.clear"));
             }
