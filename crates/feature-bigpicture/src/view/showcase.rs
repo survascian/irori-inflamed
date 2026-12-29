@@ -5,8 +5,7 @@
 //! backdrop with Theater Dim on unfocused icons; retro clips appear in a
 //! native-aspect floating card on the right.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement,
@@ -16,7 +15,7 @@ use gpui_kit::{
 use irori_ui::i18n::t;
 
 use super::ambient::{THEATER_TILE_OPACITY, theater_fade};
-use super::glyphs::{active_kind, glyph};
+use super::glyphs::glyph;
 use super::home::{InfoStyle, SCROLL_SPRING};
 use super::tile::{CoverSlot, drop_shadow};
 use super::{BigPictureView, Colors, HomeFocus};
@@ -252,7 +251,10 @@ impl BigPictureView {
         let action = main_action(state);
         let game_id = game.id();
         let details_id = game_id.clone();
-        let kind = active_kind(cx);
+        let connected_kind = irori_ui::gamepad::model(cx)
+            .and_then(|p| p.read(cx).primary().map(|i| i.kind));
+        let play_glyph = connected_kind.map(|k| glyph(GamepadInput::Alt, Some(k), c, cx));
+        let details_glyph = connected_kind.map(|k| glyph(GamepadInput::Confirm, Some(k), c, cx));
         let primary = h_flex()
             .id("bp-showcase-play")
             .role(Role::Button)
@@ -267,8 +269,7 @@ impl BigPictureView {
             .font_bold()
             .text_base()
             .shadow_md()
-            .child(glyph(GamepadInput::Alt, kind, c, cx))
-            .child(Icon::new(IconName::Play).small().text_color(c.background))
+            .when_some(play_glyph, |d, g| d.child(g))
             .child(action.label())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.quick_action(window, cx);
@@ -289,7 +290,7 @@ impl BigPictureView {
             .text_color(c.foreground)
             .font_semibold()
             .text_sm()
-            .child(glyph(GamepadInput::Confirm, kind, c, cx))
+            .when_some(details_glyph, |d, g| d.child(g))
             .child(t("bigpicture.hint.details"))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.open_page(details_id.clone(), cx);
