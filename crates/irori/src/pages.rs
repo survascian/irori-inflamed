@@ -408,6 +408,10 @@ impl Pages {
                     );
                 page.into()
             }
+            Route::Backloggd => {
+                cx.new(|cx| irori_ui::backloggd_page::BackloggdView::new(window, cx))
+                    .into()
+            }
             // Rebuilt on each visit so the numbers are fresh.
             Route::Stats => {
                 #[cfg(feature = "feature-stats")]

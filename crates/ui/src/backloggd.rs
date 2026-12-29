@@ -48,6 +48,47 @@ pub fn open_backloggd_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Open the native GPUI Backloggd log & review dialog directly for a Backloggd
+/// game (e.g. clicked from the Backloggd sidebar page), even if not in Irori's library.
+pub fn open_backloggd_dialog_for_game(
+    game_id: Option<u64>,
+    slug: String,
+    title: String,
+    cover_url: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let id = GameId::new(irori_core::Runner::Sideload, format!("backloggd:{slug}"));
+    let view = cx.new(|cx| {
+        let mut modal = BackloggdModal::new(id, title.clone(), window, cx);
+        if let Some(gid) = game_id {
+            modal.game_id = Some(gid);
+        }
+        if !slug.trim().is_empty() {
+            modal.slug = slug;
+        }
+        if !title.trim().is_empty() {
+            modal.matched_title = title;
+        }
+        if modal.cover_url.is_none() {
+            modal.cover_url = cover_url;
+        }
+        if modal.game_id.is_some() && !modal.slug.is_empty() {
+            modal.view = ModalView::Editor;
+            modal.search_busy = false;
+            modal.fetch_platforms(cx);
+        }
+        modal
+    });
+    let target_w = window.rem_size() * 64.0;
+    let max_w = (window.viewport_size().width - px(48.0)).max(window.rem_size() * 38.0);
+    let raw_w: f32 = target_w.min(max_w).into();
+    let width = px((raw_w / 2.0).round() * 2.0);
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog.title("Backloggd Log").w(width).child(view.clone())
+    });
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ModalView {
     Searching,
