@@ -13,6 +13,7 @@ pub mod art_picker;
 pub mod art_slots;
 pub mod audio;
 pub mod aurelia_auth_problem;
+pub mod backloggd;
 pub mod categories;
 pub mod components;
 pub mod controller_hint;

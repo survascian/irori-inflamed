@@ -208,6 +208,14 @@ fn append_organize_items(
         collection_count,
         play_status: current_play_status,
     } = ctx;
+    let bl_id = id.clone();
+    menu = menu.item(
+        PopupMenuItem::new("Backloggd it…")
+            .icon(Icon::new(IconName::Star))
+            .on_click(move |_, window, cx| {
+                irori_ui::backloggd::open_backloggd_dialog(bl_id.clone(), window, cx);
+            }),
+    );
     let col_view = view.clone();
     let col_game = game.clone();
     let collections_label = if collection_count > 0 {
