@@ -224,7 +224,7 @@ pub(super) fn push_common_edit_items(
     let bl_id = (**id).clone();
     b.push(
         PopupMenuItem::new("Backloggd it…")
-            .icon(gpui_kit::component::Icon::new(IconName::Star))
+            .icon(gpui_kit::component::Icon::new(IconName::NotebookPen))
             .on_click(move |_, window, cx| {
                 irori_ui::backloggd::open_backloggd_dialog(bl_id.clone(), window, cx);
             }),
