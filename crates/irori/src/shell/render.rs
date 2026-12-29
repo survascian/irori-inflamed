@@ -266,7 +266,7 @@ impl AppShell {
             (
                 "nav-backloggd",
                 gpui_kit::SharedString::from("Backloggd"),
-                IconName::Star,
+                IconName::NotebookPen,
                 no_addon && section == "backloggd",
                 Route::Backloggd,
                 None,
