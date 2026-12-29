@@ -47,7 +47,7 @@ impl BigPictureView {
         let top_rail = self.theater_chrome(
             div()
                 .px(rems(m.gutter))
-                .mt(rems(-0.45))
+                .py(px(2.))
                 .child(self.shelf_switcher(row_ix, false, c, cx)),
             "bp-showcase-rail-theater",
             cx,

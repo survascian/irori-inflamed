@@ -316,12 +316,17 @@ impl BigPictureView {
         let crumbs = self.top_bar_crumbs(has_hero_top_tabs, cx);
         let title_clamp = if has_hero_top_tabs { 13.0 } else { 16.0 };
 
+        let bar_h = if self.tab == Tab::Home && self.page.is_none() {
+            (metrics.top_bar - 0.75).max(3.4)
+        } else {
+            metrics.top_bar
+        };
         h_flex()
             .id("bp-top-bar")
             .debug_selector(|| "bp-top-bar".into())
             .w_full()
             .flex_shrink_0()
-            .h(rems(metrics.top_bar))
+            .h(rems(bar_h))
             .px(rems(metrics.gutter))
             .gap_3()
             .items_center()
