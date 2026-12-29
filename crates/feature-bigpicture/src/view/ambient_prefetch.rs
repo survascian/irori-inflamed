@@ -52,8 +52,8 @@ enum CacheEntry {
     NeighborChecked,
     /// Full focused lookup (including on-demand title match) in flight.
     FocusedPending,
-    /// Final resolved URL (or `None` after focused lookup).
-    Resolved(Option<String>),
+    /// Final resolved `(video_url, optional_audio_url)` (or `None` after focused lookup).
+    Resolved(Option<(String, Option<String>)>),
 }
 
 fn url_cache() -> &'static Mutex<HashMap<GameId, CacheEntry>> {
@@ -134,15 +134,15 @@ impl BigPictureView {
         }
     }
 
-    /// Cached direct HTTPS store trailer URL for `id`. On a miss, kicks off an
-    /// asynchronous lookup that also resolves HLS variant playlists and
-    /// notifies the view when ready.
-    pub(super) fn extra_trailer_url(
+    /// Cached direct HTTPS store or IGDB/YouTube trailer stream `(video, audio)`
+    /// for `id`. On a miss, kicks off an asynchronous lookup and notifies the
+    /// view when ready.
+    pub(super) fn extra_trailer_stream(
         &self,
         id: &GameId,
         width: u32,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
+    ) -> Option<(String, Option<String>)> {
         let b = irori_ui::backend(cx);
         if b.working_offline() {
             return None;
@@ -150,7 +150,7 @@ impl BigPictureView {
         {
             let mut guard = url_cache().lock();
             match guard.get(id) {
-                Some(CacheEntry::Resolved(url)) => return url.clone(),
+                Some(CacheEntry::Resolved(stream)) => return stream.clone(),
                 Some(CacheEntry::FocusedPending) => return None,
                 Some(CacheEntry::NeighborChecked) | None => {}
             }
@@ -162,11 +162,11 @@ impl BigPictureView {
         let id_for_cache = id.clone();
         let id = id.clone();
         let task = irori_ui::run(cx, async move {
-            let url = b.preview_trailer_url(&id).await;
-            if let Some(ref u) = url {
+            let stream = b.preview_trailer_stream(&id).await;
+            if let Some((ref u, _)) = stream {
                 hls::prefetch_playlists(u, width).await;
             }
-            Ok(url)
+            Ok(stream)
         });
         cx.spawn(async move |this, cx| {
             let resolved = task.await.ok().flatten();
@@ -218,7 +218,7 @@ impl BigPictureView {
                 if let Ok(Some(url)) = task.await {
                     url_cache()
                         .lock()
-                        .insert(id_for_cache, CacheEntry::Resolved(Some(url)));
+                        .insert(id_for_cache, CacheEntry::Resolved(Some((url, None))));
                 }
             })
             .detach();
@@ -234,7 +234,7 @@ impl BigPictureView {
         let urls = {
             let (ids, g) = (self.visible_shelf_game_ids(), url_cache().lock());
             let resolved = |id: &Option<GameId>| match g.get(id.as_ref()?) {
-                Some(CacheEntry::Resolved(Some(u))) => Some(u.clone()),
+                Some(CacheEntry::Resolved(Some((u, None)))) => Some(u.clone()),
                 _ => None,
             };
             [resolved(&ids[0]), resolved(&ids[1])]

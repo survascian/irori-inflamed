@@ -422,6 +422,38 @@ pub(crate) fn parse_games(body: &[u8]) -> serde_json::Result<Vec<IgdbGame>> {
         .collect())
 }
 
+pub(crate) fn game_videos_query(game_id: u64) -> String {
+    format!("fields video_id,name; where game = {game_id}; limit 10;")
+}
+
+pub(crate) fn parse_game_videos(body: &[u8]) -> serde_json::Result<Vec<String>> {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct RawVideo {
+        video_id: Option<String>,
+        name: Option<String>,
+    }
+    let raw: Vec<RawVideo> = serde_json::from_slice(body)?;
+    let mut trailers = Vec::new();
+    let mut others = Vec::new();
+    for v in raw {
+        let Some(id) = v.video_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let is_trailer = v
+            .name
+            .as_deref()
+            .is_some_and(|n| n.to_ascii_lowercase().contains("trailer"));
+        if is_trailer {
+            trailers.push(id);
+        } else {
+            others.push(id);
+        }
+    }
+    trailers.extend(others);
+    Ok(trailers)
+}
+
 /// The search result that is the game titled `title`: exact folded matches
 /// win first, then edition/subtitle matches vetted by [`title_match::same_game`]
 /// (rejecting sequels, add-ons, and release years more than [`title_match::YEAR_SLACK`]

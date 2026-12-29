@@ -309,6 +309,17 @@ impl Client {
         )
         .await
     }
+
+    /// Official YouTube video IDs for IGDB game `game_id` via `/game_videos`,
+    /// with trailers prioritized first.
+    pub async fn game_videos(&self, game_id: u64) -> Result<Vec<String>> {
+        self.query(
+            "game_videos",
+            &model::game_videos_query(game_id),
+            model::parse_game_videos,
+        )
+        .await
+    }
 }
 
 /// Which library game to find.

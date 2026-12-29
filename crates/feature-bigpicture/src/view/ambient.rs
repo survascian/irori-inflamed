@@ -275,20 +275,24 @@ impl BigPictureView {
             || matches!(self.look.theme().background, Background::Art);
         let video_path = allow_visual.then_some(local_video).flatten();
 
-        // Direct HTTPS store trailer fallback when no local video exists.
-        let remote_url = if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
-            self.prefetch_neighbor_trailers(width, cx);
-            if steady {
-                self.warm_steady_neighbors(
-                    width,
-                    prefs.preview_sound && !ctrl.read(cx).is_muted(),
-                    cx,
-                );
-            }
-            self.extra_trailer_url(&id, width, cx)
-        } else {
-            None
-        };
+        // Direct HTTPS store or IGDB/YouTube trailer fallback when no local video exists.
+        let (remote_url, remote_audio_url) =
+            if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
+                self.prefetch_neighbor_trailers(width, cx);
+                if steady {
+                    self.warm_steady_neighbors(
+                        width,
+                        prefs.preview_sound && !ctrl.read(cx).is_muted(),
+                        cx,
+                    );
+                }
+                match self.extra_trailer_stream(&id, width, cx) {
+                    Some((v, a)) => (Some(v), a),
+                    None => (None, None),
+                }
+            } else {
+                (None, None)
+            };
 
         let target = PreviewTarget {
             id,
@@ -296,6 +300,7 @@ impl BigPictureView {
             video_path,
             audio_path: local_audio,
             remote_url,
+            remote_audio_url,
             width,
         };
         ctrl.update(cx, |c, cx| c.arm_game_preview(target, cx));

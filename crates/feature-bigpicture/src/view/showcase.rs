@@ -27,6 +27,9 @@ use irori_ui::gamepad::GamepadInput;
 
 const ICON_GAP: f32 = 0.85;
 const ICON_FOCUS_SCALE: f32 = 1.24;
+/// Extra vertical room inside the icon strip so the focused tile's radiating
+/// drop shadow fades smoothly at the top and bottom without clipping.
+const GLOW_PAD: f32 = 1.5;
 
 impl BigPictureView {
     pub(super) fn render_showcase(
@@ -52,7 +55,8 @@ impl BigPictureView {
         let shape = self.look.theme().covers.shape;
         let (eff_shape, ratio) =
             self.resolve_row_cover_shape(row_ix, shape, CoverShape::Landscape, cx);
-        let (tile_w, tile_h, row_h) = m.showcase_tile(ratio, ICON_FOCUS_SCALE, ICON_GAP);
+        let (tile_w, tile_h, base_row_h) = m.showcase_tile(ratio, ICON_FOCUS_SCALE, ICON_GAP);
+        let row_h = base_row_h + GLOW_PAD * 2.0;
         let icon_row = self.render_showcase_icons(
             (row_ix, col),
             (eff_shape, tile_w, tile_h, row_h),
@@ -180,7 +184,7 @@ impl BigPictureView {
                         c.foreground.opacity(0.14)
                     })
                     .when(is_focused, |d| {
-                        d.shadow(vec![drop_shadow(c.ring.opacity(0.45), 6., 24., 0.)])
+                        d.shadow(vec![drop_shadow(c.ring.opacity(0.45), 0., 22., 0.)])
                     })
                     .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                         this.click_cover(

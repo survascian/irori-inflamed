@@ -26,8 +26,10 @@ pub struct PreviewTarget {
     pub label: SharedString,
     pub video_path: Option<PathBuf>,
     pub audio_path: Option<PathBuf>,
-    /// Direct HTTPS store trailer URL (never YouTube), used only when opt-in is on.
+    /// Direct HTTPS store or resolved YouTube trailer video URL, used when opt-in is on.
     pub remote_url: Option<String>,
+    /// Optional separate HTTPS audio URL (for YouTube DASH streams resolved via `yt-dlp`).
+    pub remote_audio_url: Option<String>,
     /// Target decode width in physical pixels (clamped up to 1920).
     pub width: u32,
 }
@@ -387,7 +389,7 @@ impl AmbientMediaController {
         if let Some(url) = remote_url {
             let req = TrailerRequest {
                 url,
-                audio_url: None,
+                audio_url: target.remote_audio_url.clone(),
                 width: target.width,
                 start: STORE_TRAILER_SKIP,
                 volume: vol,

@@ -930,6 +930,54 @@ impl Backend {
         self.preview_trailer_url_with_lookup(id, true).await
     }
 
+    /// Resolve a preview trailer `(video_url, optional_audio_url)` for any game:
+    /// tries Steam store trailers first, then falls back to IGDB official
+    /// trailer YouTube IDs (or `yt-dlp` YouTube trailer search) for non-Steam
+    /// games such as Nintendo/Switch, PS2, Riot, Xbox, Epic, or manual entries.
+    pub async fn preview_trailer_stream(&self, id: &GameId) -> Option<(String, Option<String>)> {
+        if self.working_offline() {
+            return None;
+        }
+        if let Some(url) = self.preview_trailer_url_with_lookup(id, true).await {
+            return Some((url, None));
+        }
+        let game = self.library().get(id).cloned()?;
+        if game.title.trim().is_empty() {
+            return None;
+        }
+        // Ensure yt-dlp is installed (auto-install once into Irori's tools dir if missing).
+        if !irori_media_hls::ytdlp::is_available().await {
+            static INSTALL_LOCK: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+            let _ = INSTALL_LOCK
+                .get_or_init(|| async {
+                    let cancel = irori_core::process::CancellationToken::new();
+                    if let Err(e) = self.install_ytdlp(cancel).await {
+                        tracing::debug!("auto-installing yt-dlp for trailer fallback: {e:#}");
+                    }
+                })
+                .await;
+            if !irori_media_hls::ytdlp::is_available().await {
+                return None;
+            }
+        }
+        // 1. Try IGDB official game videos if IGDB is enabled & matches.
+        if let Some(client) = self.igdb_enabled_client().await
+            && let Ok(Some(igdb_game)) = self.igdb_game(&game).await
+            && let Ok(videos) = client.game_videos(igdb_game.id).await
+        {
+            for vid in videos.into_iter().take(2) {
+                if let Ok(stream) = irori_media_hls::ytdlp::resolve_quality(&vid, 720).await {
+                    return Some((stream.video_url, stream.audio_url));
+                }
+            }
+        }
+        // 2. Fall back to YouTube official trailer search via yt-dlp.
+        if let Ok(stream) = irori_media_hls::ytdlp::resolve_search_trailer(&game.title, 720).await {
+            return Some((stream.video_url, stream.audio_url));
+        }
+        None
+    }
+
     /// Variant of [`Self::preview_trailer_url`] for unfocused neighbor prefetch
     /// that only uses already-known Steam links (never sends title searches).
     pub async fn preview_trailer_url_cached(&self, id: &GameId) -> Option<String> {

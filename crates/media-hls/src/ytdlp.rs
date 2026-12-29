@@ -161,6 +161,11 @@ fn is_program(path: &Path) -> bool {
     }
 }
 
+/// Whether a usable `yt-dlp` binary is currently available (managed or on PATH).
+pub async fn is_available() -> bool {
+    locate().await.is_some()
+}
+
 async fn locate() -> Option<(PathBuf, bool)> {
     let managed = managed_dir().join(program_name());
     let local = is_program(&managed)
@@ -323,6 +328,52 @@ pub async fn resolve_quality(video_id: &str, quality: u32) -> Result<ResolvedStr
             .lines()
             .find(|l| !l.trim().is_empty())
             .unwrap_or("yt-dlp could not resolve this video")
+            .trim()
+            .to_string();
+        return Err(YtDlpError::ResolveFailed(reason).into());
+    }
+
+    let Some(stream) = parse_resolved_stream(&output.stdout) else {
+        return Err(
+            YtDlpError::ResolveFailed("No direct HTTPS stream returned by yt-dlp".into()).into(),
+        );
+    };
+
+    store_cached_stream(&key, stream.clone());
+    Ok(stream)
+}
+
+/// Search YouTube for `"<title> official trailer"` via `yt-dlp` and resolve
+/// direct `https://` video + optional audio stream URLs, cached per title.
+pub async fn resolve_search_trailer(title: &str, quality: u32) -> Result<ResolvedStream> {
+    let clean = title.trim();
+    if clean.is_empty() {
+        return Err(YtDlpError::InvalidVideoId.into());
+    }
+    let key = format!("search:{}:{quality}", clean.to_ascii_lowercase());
+    if let Some(hit) = cached_stream(&key) {
+        return Ok(hit);
+    }
+
+    let Some((program, on_host)) = locate().await else {
+        return Err(YtDlpError::NotInstalled.into());
+    };
+
+    let query = format!("ytsearch1:{clean} official trailer");
+    let mut output = run_ytdlp(&program, on_host, &query, true, quality).await?;
+    if !output.success() {
+        let retry = run_ytdlp(&program, on_host, &query, false, quality).await?;
+        if retry.success() {
+            output = retry;
+        }
+    }
+
+    if !output.success() {
+        let reason = output
+            .stderr
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("yt-dlp could not find a trailer")
             .trim()
             .to_string();
         return Err(YtDlpError::ResolveFailed(reason).into());
