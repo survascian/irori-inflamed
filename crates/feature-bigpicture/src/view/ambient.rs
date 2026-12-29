@@ -169,10 +169,13 @@ impl BigPictureView {
     }
 
     pub(super) fn backdrop_allows_video(&self, widescreen: bool) -> bool {
-        if !matches!(self.look.theme().background, Background::Art)
-            || self.page.is_some()
-            || self.tab != Tab::Home
-        {
+        if !matches!(self.look.theme().background, Background::Art) || self.page.is_some() {
+            return false;
+        }
+        if self.tab == Tab::Spotlight {
+            return self.spotlight_trailer_on;
+        }
+        if self.tab != Tab::Home {
             return false;
         }
         match self.look.layout() {
@@ -281,10 +284,11 @@ impl BigPictureView {
             || matches!(self.look.theme().background, Background::Art);
         let video_path = allow_visual.then_some(local_video).flatten();
 
+        let immediate = self.tab == Tab::Spotlight && self.spotlight_trailer_on;
         // Direct HTTPS store or IGDB/YouTube trailer fallback when no local video exists.
         let (remote_url, remote_audio_url) =
-            if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
-                if steady {
+            if allow_visual && video_path.is_none() && (prefs.store_trailer_fallback || immediate) {
+                if steady && !immediate {
                     self.prefetch_neighbor_trailers(width, cx);
                     self.warm_steady_neighbors(
                         width,
@@ -292,7 +296,7 @@ impl BigPictureView {
                         cx,
                     );
                 }
-                match self.extra_trailer_stream(&id, width, cx) {
+                match self.extra_trailer_stream(&id, width, immediate, cx) {
                     Some((v, a)) => (Some(v), a),
                     None => (None, None),
                 }
@@ -309,6 +313,7 @@ impl BigPictureView {
             remote_url,
             remote_audio_url,
             width,
+            immediate,
         };
         ctrl.update(cx, |c, cx| c.arm_game_preview(target, cx));
     }

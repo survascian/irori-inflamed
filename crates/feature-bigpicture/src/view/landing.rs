@@ -6,8 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -133,7 +132,6 @@ impl BigPictureView {
         let pill_btn = |id: &'static str,
                         ix: usize,
                         primary: bool,
-                        icon: IconName,
                         shortcut: GamepadInput,
                         label: SharedString,
                         cx: &App| {
@@ -170,7 +168,6 @@ impl BigPictureView {
                 .text_sm()
                 .when(focused, |d| d.shadow_md())
                 .when_some(btn_glyph, |d, g| d.child(g))
-                .child(Icon::new(icon).small().text_color(fg))
                 .child(label)
         };
 
@@ -178,11 +175,6 @@ impl BigPictureView {
             "bp-spotlight-play",
             0,
             true,
-            if state.installed {
-                IconName::Play
-            } else {
-                IconName::Download
-            },
             GamepadInput::Alt,
             action.label(),
             cx,
@@ -197,7 +189,6 @@ impl BigPictureView {
             "bp-spotlight-details",
             1,
             false,
-            IconName::Info,
             GamepadInput::Confirm,
             t("bigpicture.hint.details"),
             cx,
@@ -212,11 +203,6 @@ impl BigPictureView {
             "bp-spotlight-trailer",
             2,
             false,
-            if trailer_on {
-                IconName::Square
-            } else {
-                IconName::Video
-            },
             GamepadInput::Search,
             if trailer_on {
                 SharedString::from("Stop Trailer")

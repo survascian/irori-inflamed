@@ -150,6 +150,7 @@ impl BigPictureView {
         &mut self,
         id: &GameId,
         width: u32,
+        immediate: bool,
         cx: &mut Context<Self>,
     ) -> Option<(String, Option<String>)> {
         let b = irori_ui::backend(cx);
@@ -167,11 +168,12 @@ impl BigPictureView {
         let id_for_cache = id.clone();
         let id_req = id.clone();
         self.trailer_lookup_task = Some(cx.spawn(async move |this, cx| {
-            // Wait until scrolling settles so passing dozens of games spawns zero
-            // yt-dlp / IGDB / Steam lookups and never starves BGM or clearlogos.
-            cx.background_executor()
-                .timer(Duration::from_millis(650))
-                .await;
+            // Wait until scrolling settles on Home; skip delay on explicit Spotlight Trailer click.
+            if !immediate {
+                cx.background_executor()
+                    .timer(Duration::from_millis(650))
+                    .await;
+            }
             let req = cx.update(|cx| {
                 irori_ui::run(cx, async move {
                     let stream = b.preview_trailer_stream(&id_req).await;

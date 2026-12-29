@@ -32,6 +32,9 @@ pub struct PreviewTarget {
     pub remote_audio_url: Option<String>,
     /// Target decode width in physical pixels (clamped up to 1920).
     pub width: u32,
+    /// When `true`, start playback immediately with zero dwell delay (used by
+    /// the explicit Spotlight `Trailer` button).
+    pub immediate: bool,
 }
 
 pub(super) enum PreviewStop {
@@ -136,9 +139,21 @@ impl AmbientMediaController {
             return;
         }
         self.preview_target = Some(target.clone());
-        let delay = prefs.preview_delay();
-        let reveal_at = focused_at + delay;
+        let delay = if target.immediate {
+            Duration::ZERO
+        } else {
+            prefs.preview_delay()
+        };
+        let reveal_at = if target.immediate {
+            now
+        } else {
+            focused_at + delay
+        };
         let is_remote = target.video_path.is_none() && target.remote_url.is_some();
+        if is_remote && target.immediate {
+            self.start_preview(target, Duration::ZERO, cx);
+            return;
+        }
         if is_remote {
             let settle = Duration::from_millis(REMOTE_WARM_SETTLE_MS).min(delay);
             let settle_at = focused_at + settle;
