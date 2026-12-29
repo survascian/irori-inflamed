@@ -29,7 +29,11 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
         _ => None,
     };
     let run_ac_early = game.runner() != Runner::Sideload && upfront_steam_id.is_some();
-    let (wiki, fix, early_ac) = futures::join!(
+    let saved_bl_slug = irori_services::backloggd::load_entry(&game.id())
+        .filter(|e| !e.slug.trim().is_empty())
+        .map(|e| e.slug);
+    let bl_title = game.title.clone();
+    let (wiki, fix, early_ac, bl_avg) = futures::join!(
         backend.wiki_info(&game),
         known_fixes::lookup(game.runner_ref(), &game.app_name),
         async {
@@ -44,27 +48,39 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
                 None
             }
         },
+        irori_services::backloggd::fetch_game_average_rating(&bl_title, saved_bl_slug.as_deref()),
     );
-    let ac = if run_ac_early || game.runner() == Runner::Sideload {
-        early_ac
-    } else {
-        let steam_id = wiki
-            .as_ref()
-            .ok()
-            .and_then(|w| w.steam_app_id().map(str::to_owned));
-        let query = AntiCheatQuery {
-            title: &game.title,
-            epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
-            steam_app_id: steam_id.as_deref(),
-        };
-        anticheat::lookup(&query).await
-    };
+    let resolved_steam_id = upfront_steam_id
+        .clone()
+        .or_else(|| wiki.as_ref().ok().and_then(|w| w.steam_app_id().map(str::to_owned)));
+    let (ac, steam_pct) = futures::join!(
+        async {
+            if run_ac_early || game.runner() == Runner::Sideload {
+                early_ac
+            } else {
+                let query = AntiCheatQuery {
+                    title: &game.title,
+                    epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
+                    steam_app_id: resolved_steam_id.as_deref(),
+                };
+                anticheat::lookup(&query).await
+            }
+        },
+        async {
+            match resolved_steam_id.as_deref() {
+                Some(appid) => irori_services::backloggd::fetch_steam_review_pct(appid).await,
+                None => None,
+            }
+        }
+    );
     let saves_for = save_platforms(&game);
     let hltb_fallback = backend.hltb_times().minutes.get(&game.id().key()).copied();
     if let Err(e) = &wiki
         && ac.is_none()
         && fix.is_none()
         && hltb_fallback.is_none()
+        && bl_avg.is_none()
+        && steam_pct.is_none()
     {
         anyhow::bail!("{e:#}");
     }
@@ -75,6 +91,23 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
         fix.as_ref(),
         saves_for,
     );
+    if let Some((avg, url)) = bl_avg {
+        let pct = (avg * 20.0).round().clamp(0.0, 100.0) as u8;
+        info.scores.push(ReviewScore::with_display(
+            "Backloggd",
+            pct,
+            format!("{avg:.1} ★"),
+            Some(url),
+        ));
+    }
+    if let Some((pct, url)) = steam_pct {
+        info.scores.push(ReviewScore::with_display(
+            "Steam",
+            pct,
+            format!("{pct}%"),
+            Some(url),
+        ));
+    }
     apply_hltb_fallback(&mut info, hltb_fallback);
     Ok(info)
 }

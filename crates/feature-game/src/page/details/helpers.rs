@@ -90,6 +90,14 @@ pub(in crate::page) fn known_links(
     {
         links.push(("IGDB".into(), url));
     }
+    if let Some(url) = info
+        .scores
+        .iter()
+        .find(|s| s.source == "Backloggd")
+        .and_then(|s| s.url.clone())
+    {
+        links.push(("Backloggd".into(), url));
+    }
     if let Some(url) = info.how_long_to_beat.as_ref().and_then(|h| h.url.clone()) {
         links.push(("HowLongToBeat".into(), url));
     }
