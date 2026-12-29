@@ -66,12 +66,10 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
                 anticheat::lookup(&query).await
             }
         },
-        async {
-            match resolved_steam_id.as_deref() {
-                Some(appid) => irori_services::backloggd::fetch_steam_review_pct(appid).await,
-                None => None,
-            }
-        }
+        irori_services::backloggd::fetch_steam_review_pct_for_title(
+            &game.title,
+            resolved_steam_id.as_deref(),
+        ),
     );
     let saves_for = save_platforms(&game);
     let hltb_fallback = backend.hltb_times().minutes.get(&game.id().key()).copied();

@@ -142,6 +142,12 @@ impl GamePage {
                     ),
                 );
                 let wiki = wiki_res.ok();
+                let wiki_steam_id = wiki.as_deref().and_then(|w| w.steam_app_id());
+                let steam_pct = irori_services::backloggd::fetch_steam_review_pct_for_title(
+                    &game.title,
+                    wiki_steam_id,
+                )
+                .await;
                 let mut info = crate::compat_source::assemble(
                     &game.title,
                     wiki.as_deref(),
@@ -155,6 +161,14 @@ impl GamePage {
                         "Backloggd",
                         pct,
                         format!("{avg:.1} ★"),
+                        Some(url),
+                    ));
+                }
+                if let Some((pct, url)) = steam_pct {
+                    info.scores.push(hooks::ReviewScore::with_display(
+                        "Steam",
+                        pct,
+                        format!("{pct}%"),
                         Some(url),
                     ));
                 }
