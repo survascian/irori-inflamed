@@ -401,6 +401,10 @@ pub struct BigPictureView {
     spotlight_game: Option<Arc<GameInfo>>,
     spotlight_source_key: String,
     spotlight_salt: u64,
+    /// When `Some(ix)`, bottom-right Spotlight actions (`0` Play/Install, `1` Details, `2` Trailer) are visible & focused.
+    spotlight_actions_ix: Option<usize>,
+    /// True when the user explicitly clicked/pressed Trailer on Spotlight.
+    pub(super) spotlight_trailer_on: bool,
     _spotlight_task: Task<()>,
     /// Preview generation for which trailer cinema mode hid the dashboard UI,
     /// so we animate it smoothly back in when the trailer loops or input arrives.
@@ -608,6 +612,8 @@ impl BigPictureView {
                         && this.overlay.is_none()
                         && !this.idle.showing
                         && this.welcome.is_none()
+                        && this.spotlight_actions_ix.is_none()
+                        && !this.spotlight_trailer_on
                     {
                         this.pick_next_spotlight(cx);
                         cx.notify();
@@ -698,6 +704,8 @@ impl BigPictureView {
             spotlight_game: None,
             spotlight_source_key: irori_ui_bigpicture::look::spotlight_source_key(),
             spotlight_salt: 0,
+            spotlight_actions_ix: None,
+            spotlight_trailer_on: false,
             _spotlight_task: spotlight_task,
             cinema_hid_gen: None,
             _clock_task: clock_task,

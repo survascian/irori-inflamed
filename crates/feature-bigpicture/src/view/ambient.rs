@@ -261,7 +261,12 @@ impl BigPictureView {
         ctrl.update(cx, |c, cx| {
             c.set_game_page_audio(Surface::BigPicture, None, cx);
         });
-        if self.tab != Tab::Home || self.home_focus != HomeFocus::Games || blocking_overlay {
+        let allow_preview = match self.tab {
+            Tab::Home => self.home_focus == HomeFocus::Games,
+            Tab::Spotlight => self.spotlight_trailer_on,
+            Tab::Library => false,
+        };
+        if !allow_preview || blocking_overlay {
             self.trailer_lookup_task = None;
             ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
             return;

@@ -1,23 +1,27 @@
 //! Neutral Netflix-style Spotlight landing page for Big Picture: displays only
 //! the clearlogo (or title) and description of a randomly cycling game over its
-//! full-bleed hero artwork, with zero trailer autoplay. Moving Down or switching
-//! to Home drops straight into the regular Installed Library dashboard.
+//! full-bleed hero artwork, with zero trailer autoplay. Pressing Down reveals
+//! bottom-right Play/Install, Details, and Trailer buttons and pauses rotation.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui_kit::component::v_flex;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, rems,
+    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, px, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::gamepad::GamepadInput;
+use irori_ui::i18n::t;
 use irori_ui::models;
 
 use super::home::InfoStyle;
 use super::{BigPictureView, Colors, Tab};
 use crate::layout::Metrics;
+use crate::model::main_action;
 
 /// Interval between automatic Spotlight game rotations.
 pub(super) const SPOTLIGHT_CYCLE_INTERVAL: Duration = Duration::from_secs(10);
@@ -85,6 +89,7 @@ impl BigPictureView {
             return;
         }
         self.spotlight_salt = self.spotlight_salt.wrapping_add(1);
+        self.spotlight_trailer_on = false;
         let cur_id = self.spotlight_game.as_ref().map(|g| g.id());
         let mut ix = pseudo_random_index(pool.len(), self.spotlight_salt);
         if pool.len() > 1 && cur_id.as_ref() == Some(&pool[ix].id()) {
@@ -108,9 +113,124 @@ impl BigPictureView {
         }
     }
 
+    fn render_spotlight_actions(
+        &self,
+        game: &GameInfo,
+        focused_ix: usize,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = Self::game_state(game, cx);
+        let action = main_action(state);
+        let details_id = game.id();
+        let trailer_on = self.spotlight_trailer_on;
+
+        let pill_btn = |id: &'static str,
+                        ix: usize,
+                        primary: bool,
+                        icon: IconName,
+                        label: SharedString| {
+            let focused = focused_ix == ix;
+            let bg = if primary {
+                c.ring
+            } else if focused {
+                c.foreground.opacity(0.22)
+            } else {
+                c.foreground.opacity(0.12)
+            };
+            let fg = if primary { c.background } else { c.foreground };
+            h_flex()
+                .id(id)
+                .role(Role::Button)
+                .cursor_pointer()
+                .gap_2()
+                .items_center()
+                .px_5()
+                .py(px(10.))
+                .rounded_full()
+                .bg(bg)
+                .border_2()
+                .border_color(if focused {
+                    c.ring
+                } else if primary {
+                    c.ring
+                } else {
+                    c.foreground.opacity(0.22)
+                })
+                .text_color(fg)
+                .font_semibold()
+                .text_sm()
+                .when(focused, |d| d.shadow_md())
+                .child(Icon::new(icon).small().text_color(fg))
+                .child(label)
+        };
+
+        let play_btn = pill_btn(
+            "bp-spotlight-play",
+            0,
+            true,
+            if state.installed {
+                IconName::Play
+            } else {
+                IconName::Download
+            },
+            action.label(),
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.spotlight_actions_ix = Some(0);
+            this.quick_action(window, cx);
+            this.focus.focus(window, cx);
+        }));
+
+        let details_btn = pill_btn(
+            "bp-spotlight-details",
+            1,
+            false,
+            IconName::Info,
+            t("bigpicture.hint.details"),
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.spotlight_actions_ix = Some(1);
+            this.open_page(details_id.clone(), cx);
+            this.focus.focus(window, cx);
+        }));
+
+        let trailer_btn = pill_btn(
+            "bp-spotlight-trailer",
+            2,
+            false,
+            if trailer_on {
+                IconName::Square
+            } else {
+                IconName::Film
+            },
+            if trailer_on {
+                SharedString::from("Stop Trailer")
+            } else {
+                SharedString::from("Trailer")
+            },
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.spotlight_actions_ix = Some(2);
+            this.spotlight_trailer_on = !this.spotlight_trailer_on;
+            cx.notify();
+            this.focus.focus(window, cx);
+        }));
+
+        h_flex()
+            .flex_shrink_0()
+            .gap_3()
+            .items_center()
+            .child(play_btn)
+            .child(details_btn)
+            .child(trailer_btn)
+            .into_any_element()
+    }
+
     /// Render the minimalist Netflix-style Spotlight landing screen: full-bleed
     /// hero backdrop with ONLY the clearlogo (or title) and description at
-    /// bottom-left, no buttons, no shelves, and no trailer autoplay.
+    /// bottom-left, plus bottom-right Play/Install, Details, and Trailer buttons
+    /// revealed when the user presses Down.
     pub(super) fn render_spotlight_landing(
         &mut self,
         c: Colors,
@@ -120,23 +240,37 @@ impl BigPictureView {
     ) -> AnyElement {
         self.sync_spotlight_source(cx);
         let game = self.spotlight_game.clone();
+        let show_actions = self.spotlight_actions_ix;
         let hero_block = game.as_ref().map(|g| {
             let style = InfoStyle {
                 title: if m.compact { 2.5 } else { 3.75 },
                 logo: if m.compact { 4.2 } else { 7.0 },
                 lines: if m.compact { 2 } else { 3 },
                 centered: false,
-                max_w: m.width * 0.56,
+                max_w: m.width * if show_actions.is_some() { 0.48 } else { 0.56 },
             };
             self.game_info(g, style, c, window, cx)
         });
-        v_flex()
+        let actions = show_actions.and_then(|ix| {
+            game.as_ref()
+                .map(|g| self.render_spotlight_actions(g, ix, c, cx))
+        });
+        h_flex()
             .id("bp-spotlight-landing")
             .size_full()
-            .justify_end()
+            .items_end()
+            .justify_between()
+            .gap_6()
             .px(rems(m.gutter))
             .pb(rems(2.2))
-            .children(hero_block)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_end()
+                    .children(hero_block),
+            )
+            .when_some(actions, |d, a| d.child(a))
             .into_any_element()
     }
 
@@ -144,13 +278,49 @@ impl BigPictureView {
     pub(super) fn spotlight_input(
         &mut self,
         input: GamepadInput,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(ix) = self.spotlight_actions_ix {
+            match input {
+                GamepadInput::Left => {
+                    self.spotlight_actions_ix = Some(ix.saturating_sub(1));
+                    cx.notify();
+                }
+                GamepadInput::Right => {
+                    self.spotlight_actions_ix = Some((ix + 1).min(2));
+                    cx.notify();
+                }
+                GamepadInput::Up | GamepadInput::Back => {
+                    self.spotlight_actions_ix = None;
+                    self.spotlight_trailer_on = false;
+                    cx.notify();
+                }
+                GamepadInput::Confirm => match ix {
+                    0 => self.quick_action(window, cx),
+                    1 => {
+                        if let Some(id) = self.spotlight_game.as_ref().map(|g| g.id()) {
+                            self.open_page(id, cx);
+                        }
+                    }
+                    2 => {
+                        self.spotlight_trailer_on = !self.spotlight_trailer_on;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+                GamepadInput::Alt => {
+                    self.quick_action(window, cx);
+                }
+                _ => {}
+            }
+            return;
+        }
         match input {
             GamepadInput::Down => {
-                // Drop straight into the regular Home Game Dashboard (Installed Library).
-                self.set_tab(Tab::Home, cx);
+                // Reveal bottom-right Play/Install, Details, and Trailer actions.
+                self.spotlight_actions_ix = Some(0);
+                cx.notify();
             }
             GamepadInput::Left | GamepadInput::Right => {
                 self.pick_next_spotlight(cx);

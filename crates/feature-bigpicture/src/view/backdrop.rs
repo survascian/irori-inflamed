@@ -325,7 +325,7 @@ impl BigPictureView {
         let cinema_clean = self.trailer_cinema_state(cx).is_some_and(|(_, hide)| hide);
         let layer = if cinema_clean {
             media
-        } else if self.tab == Tab::Home {
+        } else if matches!(self.tab, Tab::Home | Tab::Spotlight) {
             let wall = matches!(self.look.layout(), HomeLayout::Wall | HomeLayout::Tiles);
             media
                 .when(wall, |d| {
