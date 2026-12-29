@@ -391,6 +391,9 @@ pub struct BigPictureView {
     hero: Option<Arc<GameInfo>>,
     hero_blend: Option<backdrop::HeroBlend>,
     hero_task: Option<Task<()>>,
+    /// Cached plain-text descriptions fetched via `extra_info` for dashboard focus.
+    home_descriptions: std::collections::HashMap<GameId, Option<String>>,
+    home_desc_task: Option<Task<()>>,
     _clock_task: Task<()>,
     /// The idle screen and its timer.
     idle: idle::Idle,
@@ -657,6 +660,8 @@ impl BigPictureView {
             hero: None,
             hero_blend: None,
             hero_task: None,
+            home_descriptions: std::collections::HashMap::new(),
+            home_desc_task: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),
             intro: None,
@@ -1066,6 +1071,7 @@ impl BigPictureView {
 
         if self.hero.is_none() {
             self.hero = self.focused_game().cloned();
+            self.ensure_home_description(cx);
         }
     }
 

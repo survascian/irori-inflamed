@@ -325,6 +325,21 @@ impl StoreFactsService {
         });
     }
 
+    /// Learned description stored in `StoreFacts` for `key`, plus whether it
+    /// was explicitly locked by user-applied metadata (`Download metadata` /
+    /// `Fix match`).
+    pub(crate) fn learned_description(&self, key: &str) -> Option<(String, bool)> {
+        let known = self.known.read();
+        let learned = known.get(key)?;
+        let desc = learned
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let user_locked = learned.user_applied && learned.locked("description");
+        Some((desc.to_owned(), user_locked))
+    }
+
     /// Whether `StoreFacts` already has `(series, themes)` for `key`.
     pub(crate) fn has_series_and_themes(&self, key: &str) -> (bool, bool) {
         let known = self.known.read();
@@ -668,6 +683,12 @@ impl Backend {
     /// Learned artwork URL stored in `StoreFacts` for `slot` on `id`, if any.
     pub fn learned_art_slot(&self, id: &GameId, slot: ArtSlotKind) -> Option<String> {
         self.store_facts.learned_art_slot(&id.key(), slot)
+    }
+
+    /// Learned description stored in `StoreFacts` for `id`, plus whether it
+    /// was explicitly applied by the user (and should override store/recomp text).
+    pub fn learned_description(&self, id: &GameId) -> Option<(String, bool)> {
+        self.store_facts.learned_description(&id.key())
     }
 
     /// Whether `StoreFacts` already holds `(series, themes)` for `id`.

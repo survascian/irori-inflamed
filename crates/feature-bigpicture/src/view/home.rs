@@ -246,9 +246,72 @@ impl BigPictureView {
         })
     }
 
+    /// Resolve the best plain-text description for a game on the Big Picture
+    /// dashboard: user-replaced metadata in `StoreFacts` always wins (even over
+    /// built-in Recomp descriptions), followed by fetched `extra_info` cache,
+    /// learned `StoreFacts` cache, and finally the store's `GameInfo` text.
+    pub(super) fn resolve_home_description(&self, game: &GameInfo, cx: &App) -> Option<String> {
+        let id = game.id();
+        let learned = irori_ui::backend(cx).learned_description(&id);
+        if let Some((desc, true)) = &learned {
+            let plain = text::plain_text(desc);
+            if !plain.is_empty() {
+                return Some(plain);
+            }
+        }
+        if let Some(cached) = self.home_descriptions.get(&id) {
+            if let Some(desc) = cached {
+                return Some(desc.clone());
+            }
+        }
+        if let Some((desc, _)) = &learned {
+            let plain = text::plain_text(desc);
+            if !plain.is_empty() {
+                return Some(plain);
+            }
+        }
+        text::description(game)
+    }
+
+    /// Lazily fetch `extra_info` for the settled hero game when no cached or
+    /// user-locked description is available yet, so dashboard descriptions work
+    /// across all stores (Steam, Epic, GOG, Emulation, Other, etc.).
+    pub(super) fn ensure_home_description(&mut self, cx: &mut Context<Self>) {
+        let Some(game) = self.hero.clone() else {
+            self.home_desc_task = None;
+            return;
+        };
+        let id = game.id();
+        if self.home_descriptions.contains_key(&id) {
+            return;
+        }
+        if let Some((desc, user_locked)) = irori_ui::backend(cx).learned_description(&id)
+            && (user_locked || !text::plain_text(&desc).is_empty())
+        {
+            return;
+        }
+        let b = irori_ui::backend(cx);
+        let id_clone = id.clone();
+        let req = irori_ui::run(cx, async move { b.extra_info(&id_clone).await });
+        self.home_desc_task = Some(cx.spawn(async move |this, cx| {
+            let extra = req.await;
+            let fetched = extra.ok().and_then(|e| {
+                [e.short_description.as_deref(), e.description.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .map(text::plain_text)
+                    .find(|s| !s.is_empty())
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.home_descriptions.insert(id, fetched);
+                cx.notify();
+            });
+        }));
+    }
+
     /// A game's title (its logo once the backdrop has caught up with the
-    /// focus, so scrolling past covers fetches no logo for each), facts,
-    /// status and description, drawn as `style` says.
+    /// focus, so scrolling past covers fetches no logo for each) and
+    /// description, drawn as `style` says.
     pub(super) fn game_info(
         &self,
         game: &Arc<GameInfo>,
@@ -273,29 +336,9 @@ impl BigPictureView {
         let media = matches!(logo_state, ArtImage::Ready(_))
             .then(|| physical_art_for_game(game, physical_width(rems(logo_h * 2.0), window), cx))
             .flatten();
-        let state = Self::game_state(game, cx);
-        let description = (style.lines > 0).then(|| text::description(game)).flatten();
-        let (installed_label, playtime) = Self::game_facts_labels(game, state, cx);
-        let pill = |label, accent| Self::meta_pill(label, accent, None, false, c);
-        let system = game
-            .system
-            .as_deref()
-            .and_then(irori_engines::systems::get)
-            .map(|s| SharedString::from(s.name.clone()));
-        let meta_row = h_flex()
-            .max_w_full()
-            .min_w_0()
-            .gap_2()
-            .items_center()
-            .flex_wrap()
-            .when(style.centered, |d| d.justify_center())
-            .child(pill(store_name(game.runner()), None))
-            .when_some(system, |d, sys| d.child(pill(sys, None)))
-            .child(pill(installed_label, state.installed.then_some(c.green)))
-            .child(pill(playtime, None))
-            .when_some(Self::status_pill(game, state, cx), |d, p| {
-                d.child(div().flex_shrink_0().child(p))
-            });
+        let description = (style.lines > 0)
+            .then(|| self.resolve_home_description(game, cx))
+            .flatten();
 
         v_flex()
             .w_full()
@@ -327,7 +370,6 @@ impl BigPictureView {
                             .child(game.title.clone()),
                     }),
             )
-            .child(meta_row)
             .when_some(description, |d, text| {
                 d.child(
                     div()

@@ -517,6 +517,7 @@ impl BigPictureView {
             let _ = this.update(cx, |this, cx| {
                 let next = this.focused_game().cloned();
                 this.replace_hero(next);
+                this.ensure_home_description(cx);
                 cx.notify();
             });
         }));
