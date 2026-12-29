@@ -319,14 +319,79 @@ pub struct InfoStyle {
     pub max_w: f32,
 }
 
+const DEFAULT_LOGO_BOOST_PCT: u32 = 100;
+const MIN_LOGO_BOOST_PCT: u32 = 60;
+const MAX_LOGO_BOOST_PCT: u32 = 200;
+const LOGO_BOOST_STEP: i32 = 10;
+
+/// Stored percentage (`60..=200`) scaling smart clearlogos; `0` = uninitialized.
+static LOGO_BOOST_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn logo_boost_file() -> std::path::PathBuf {
+    irori_core::Paths::get()
+        .config
+        .join("bigpicture")
+        .join("logo-boost.txt")
+}
+
+/// Current user-configured Big Picture clearlogo scale percentage (`60..=200`).
+pub fn logo_boost_pct() -> u32 {
+    use std::sync::atomic::Ordering;
+    let cached = LOGO_BOOST_PCT.load(Ordering::Relaxed);
+    if cached != 0 {
+        return cached;
+    }
+    let loaded = std::fs::read_to_string(logo_boost_file())
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .map(|v| v.clamp(MIN_LOGO_BOOST_PCT, MAX_LOGO_BOOST_PCT))
+        .unwrap_or(DEFAULT_LOGO_BOOST_PCT);
+    LOGO_BOOST_PCT.store(loaded, Ordering::Relaxed);
+    loaded
+}
+
+/// Step the clearlogo scale percentage by `delta * 10%` and persist it.
+pub fn step_logo_boost(delta: i32, wrap: bool) -> u32 {
+    use std::sync::atomic::Ordering;
+    let cur = logo_boost_pct() as i32;
+    let raw = cur + delta * LOGO_BOOST_STEP;
+    let next = if wrap {
+        if raw > MAX_LOGO_BOOST_PCT as i32 {
+            MIN_LOGO_BOOST_PCT
+        } else if raw < MIN_LOGO_BOOST_PCT as i32 {
+            MAX_LOGO_BOOST_PCT
+        } else {
+            raw as u32
+        }
+    } else {
+        raw.clamp(MIN_LOGO_BOOST_PCT as i32, MAX_LOGO_BOOST_PCT as i32) as u32
+    };
+    LOGO_BOOST_PCT.store(next, Ordering::Relaxed);
+    let path = logo_boost_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, next.to_string());
+    next
+}
+
+/// Smart aspect-balanced clearlogo sizing: boosts square/vertical logos so they
+/// match the visual presence of wide horizontal logos, then applies the user's
+/// `Logo scale` percentage (`60%..=200%`). `aspect` is `height / width`.
 pub fn logo_box_size(base_h: f32, max_w: f32, aspect: Option<f32>) -> (f32, f32) {
-    let w_over_h = aspect
-        .filter(|&a| a.is_finite() && a > 0.0)
-        .map_or(2.6, |a| (1.0 / a).clamp(0.9, 6.0));
-    let target_area = base_h * (base_h * 2.5);
-    let h = (target_area / w_over_h)
-        .sqrt()
-        .clamp(base_h * 0.72, base_h * 1.38);
-    let w = max_w.min(base_h * 3.8);
-    (h, w)
+    const REF_ASPECT_WH: f32 = 2.4;
+    const MAX_ASPECT_BOOST: f32 = 2.2;
+    let user_scale = logo_boost_pct() as f32 / 100.0;
+    let w = max_w.min(base_h * 3.8 * user_scale.max(1.0));
+    let h = match aspect.filter(|a| a.is_finite() && *a > 0.05 && *a < 10.0) {
+        Some(hw) => {
+            let aspect_wh = 1.0 / hw;
+            let boost = (REF_ASPECT_WH / aspect_wh)
+                .powf(0.65)
+                .clamp(1.0, MAX_ASPECT_BOOST);
+            (base_h * boost * user_scale).min(w * hw)
+        }
+        None => base_h * user_scale,
+    };
+    (h.clamp(base_h * 0.5, base_h * 2.8), w)
 }

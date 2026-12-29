@@ -161,6 +161,8 @@ pub enum QuickRow {
     /// Activity tab: pause or resume active downloads.
     ToggleDownloads,
     RefreshLibrary,
+    /// Customize subpage: smart clearlogo scale percentage (`60%..=200%`).
+    LogoBoost,
 }
 
 impl QuickRow {
@@ -177,6 +179,7 @@ impl QuickRow {
                 | Self::AudioStartupIntro
                 | Self::Menu(MenuItem::InterfaceSize(_))
                 | Self::LaunchSplash
+                | Self::LogoBoost
                 | Self::AmbientScope
                 | Self::AmbientDelay
                 | Self::AmbientPreviewVolume

@@ -612,6 +612,12 @@ impl QuickAccessDrawer {
             QuickRow::AudioStartupIntro | QuickRow::LaunchSplash => {
                 presentation_spec(row, &settings.big_picture)
             }
+            QuickRow::LogoBoost => spec(
+                "bp-qa-logo-boost",
+                I::Image,
+                gpui_kit::SharedString::from("Logo scale"),
+                A::Stepper(format!("{}%", irori_ui_bigpicture::look::logo_boost_pct()).into()),
+            ),
             QuickRow::AmbientScope
             | QuickRow::AmbientPreviews
             | QuickRow::AmbientDelay
