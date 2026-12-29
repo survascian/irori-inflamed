@@ -391,7 +391,19 @@ impl ArtPicker {
                 &[("width", &w.to_string()), ("height", &h.to_string())],
             )
         });
-        let zoom_url = image.thumb.clone();
+        let is_animated = f.source == ArtSource::SteamGridDb && image.is_animated();
+        let preview_src = if is_animated
+            || image
+                .thumb
+                .split(['?', '#'])
+                .next()
+                .is_some_and(|u| u.to_ascii_lowercase().ends_with(".webm"))
+        {
+            &image.url
+        } else {
+            &image.thumb
+        };
+        let zoom_url = preview_src.clone();
         let zoom_size = size.clone();
         let ratio = dims
             .filter(|&(x, y)| x > 0 && y > 0)
@@ -410,7 +422,6 @@ impl ArtPicker {
             ),
         };
         let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
-        let is_animated = f.source == ArtSource::SteamGridDb && image.is_animated();
         let tile_active = cursor == Some(ix) || self.hovered_tile == Some(ix);
         let url = image.url.clone();
         let selected = self
@@ -531,7 +542,18 @@ impl ArtPicker {
     ) -> gpui_kit::Div {
         let (width, height, pixels, radius) = geom;
         let c = UiColors::of(cx);
-        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
+        let thumb_url = if is_animated
+            || image
+                .thumb
+                .split(['?', '#'])
+                .next()
+                .is_some_and(|u| u.to_ascii_lowercase().ends_with(".webm"))
+        {
+            &image.url
+        } else {
+            &image.thumb
+        };
+        let thumb = art_img(thumb_url, pixels, keep_alpha, cx);
         let fit = || {
             if keep_alpha {
                 ObjectFit::Contain

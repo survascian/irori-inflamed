@@ -91,11 +91,65 @@ fn decode_first_frame(source: &Path) -> Result<image::DynamicImage> {
                         return Ok(image::DynamicImage::ImageRgba8(frame?.into_buffer()));
                     }
                 }
-                _ => {}
+                _ => {
+                    // Fallback for animated `.webm`/`.mp4` assets (e.g. SteamGridDB video grids)
+                    // using Irori's managed ffmpeg if present.
+                    if let Some(img) = decode_video_first_frame(source) {
+                        return Ok(img);
+                    }
+                }
             }
             Err(first_err).with_context(|| format!("decoding {}", source.display()))
         }
     }
+}
+
+fn decode_video_first_frame(source: &Path) -> Option<image::DynamicImage> {
+    let header = {
+        use std::io::Read as _;
+        let mut buf = [0u8; 12];
+        let mut f = std::fs::File::open(source).ok()?;
+        if f.read(&mut buf).ok()? < 4 {
+            return None;
+        }
+        buf
+    };
+    let is_webm = header.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]);
+    let is_mp4 = header.get(4..8) == Some(b"ftyp");
+    if !is_webm && !is_mp4 {
+        return None;
+    }
+    let managed = irori_core::Paths::get()
+        .tools_dir()
+        .join("ffmpeg")
+        .join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+    let program = if managed.is_file() {
+        managed
+    } else {
+        which::which("ffmpeg").ok()?
+    };
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd
+        .args([
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-i",
+        ])
+        .arg(source)
+        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"])
+        .output()
+        .ok()?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return None;
+    }
+    image::load_from_memory_with_format(&out.stdout, image::ImageFormat::Png).ok()
 }
 
 /// Decode, downscale preserving aspect ratio, and atomically write a PNG or JPEG thumbnail.
