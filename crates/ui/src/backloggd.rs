@@ -743,11 +743,10 @@ impl BackloggdModal {
         let muted = theme.muted_foreground;
         let border = theme.border.opacity(0.6);
         let today = Local::now().date_naive();
-        let selected_str = match field {
-            DateField::Started => self.started_on.trim(),
-            DateField::Finished => self.finished_on.trim(),
-        };
-        let selected_date = NaiveDate::parse_from_str(selected_str, "%Y-%m-%d").ok();
+        let start_date = NaiveDate::parse_from_str(self.started_on.trim(), "%Y-%m-%d").ok();
+        let finish_date = NaiveDate::parse_from_str(self.finished_on.trim(), "%Y-%m-%d").ok();
+        let start_color = theme.info;
+        let finish_color = theme.success;
 
         let year = self.cal_year;
         let month = self.cal_month;
@@ -842,13 +841,53 @@ impl BackloggdModal {
                     (year, month, cell - first_offset + 1, true)
                 };
                 let date = NaiveDate::from_ymd_opt(cy, cm, day);
-                let is_selected = date.is_some() && date == selected_date;
+                let is_start = date.is_some() && date == start_date;
+                let is_finish = date.is_some() && date == finish_date;
+                let is_both = is_start && is_finish;
+                let in_range = matches!(
+                    (date, start_date, finish_date),
+                    (Some(d), Some(s), Some(f)) if d > s && d < f
+                );
                 let is_today = date == Some(today);
                 let formatted = format!("{cy:04}-{cm:02}-{day:02}");
+                let cell_border = if is_both {
+                    theme.primary
+                } else if is_start {
+                    start_color
+                } else if is_finish {
+                    finish_color
+                } else if is_today {
+                    theme.foreground.opacity(0.55)
+                } else {
+                    border.opacity(if in_month { 0.35 } else { 0.15 })
+                };
+                let cell_bg = if is_both {
+                    theme.primary.opacity(0.34)
+                } else if is_start {
+                    start_color.opacity(0.30)
+                } else if is_finish {
+                    finish_color.opacity(0.30)
+                } else if in_range {
+                    theme.primary.opacity(0.14)
+                } else if in_month {
+                    theme.secondary.opacity(0.4)
+                } else {
+                    theme.secondary.opacity(0.15)
+                };
+                let dot_color = if is_both {
+                    Some(theme.primary)
+                } else if is_start {
+                    Some(start_color)
+                } else if is_finish {
+                    Some(finish_color)
+                } else {
+                    None
+                };
                 row = row.child(
                     div()
                         // Stable slot ID avoids element-state churn on month changes or resize.
                         .id(SharedString::from(format!("bl-cal-cell-{row_idx}-{col_idx}")))
+                        .relative()
                         .flex_1()
                         .h(rems(2.0))
                         .flex()
@@ -856,24 +895,12 @@ impl BackloggdModal {
                         .justify_center()
                         .rounded(px(6.0))
                         .border_1()
-                        .border_color(if is_selected {
-                            theme.primary
-                        } else if is_today {
-                            theme.foreground.opacity(0.55)
-                        } else {
-                            border.opacity(if in_month { 0.35 } else { 0.15 })
-                        })
-                        .bg(if is_selected {
-                            theme.primary.opacity(0.32)
-                        } else if in_month {
-                            theme.secondary.opacity(0.4)
-                        } else {
-                            theme.secondary.opacity(0.15)
-                        })
+                        .border_color(cell_border)
+                        .bg(cell_bg)
                         .text_xs()
                         .line_height(px(14.0))
                         .font_semibold()
-                        .text_color(if is_selected || is_today {
+                        .text_color(if is_start || is_finish || is_today {
                             theme.foreground
                         } else if in_month {
                             theme.foreground.opacity(0.88)
@@ -885,26 +912,38 @@ impl BackloggdModal {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_date(field, formatted.clone(), cx);
                         }))
-                        .child(day.to_string()),
+                        .child(day.to_string())
+                        .when_some(dot_color, |el, col| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .bottom(px(2.0))
+                                    .w(px(4.0))
+                                    .h(px(4.0))
+                                    .rounded_full()
+                                    .bg(col),
+                            )
+                        }),
                 );
             }
             grid = grid.child(row);
         }
 
         let today_str = today.format("%Y-%m-%d").to_string();
-        let target_pill = |id: &'static str, label: &'static str, f: DateField| {
+        let target_pill = |id: &'static str, label: &'static str, f: DateField, dot: gpui_kit::Hsla| {
             let active = field == f;
             h_flex()
                 .id(id)
                 .h(px(22.0))
                 .px_2()
+                .gap_1()
                 .items_center()
                 .justify_center()
                 .rounded(px(5.0))
                 .border_1()
-                .border_color(if active { theme.primary } else { border })
+                .border_color(if active { dot } else { border })
                 .bg(if active {
-                    theme.primary.opacity(0.22)
+                    dot.opacity(0.22)
                 } else {
                     theme.secondary.opacity(0.35)
                 })
@@ -913,6 +952,7 @@ impl BackloggdModal {
                 .font_semibold()
                 .text_color(if active { theme.foreground } else { muted })
                 .cursor_pointer()
+                .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot))
                 .child(label)
         };
 
@@ -938,16 +978,22 @@ impl BackloggdModal {
                         h_flex()
                             .gap_1p5()
                             .child(
-                                target_pill("bl-cal-tab-start", "Started on", DateField::Started)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.select_date_field(DateField::Started, cx);
-                                    })),
+                                target_pill(
+                                    "bl-cal-tab-start",
+                                    "Start",
+                                    DateField::Started,
+                                    start_color,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.select_date_field(DateField::Started, cx);
+                                })),
                             )
                             .child(
                                 target_pill(
                                     "bl-cal-tab-finish",
-                                    "Finished on",
+                                    "Finish",
                                     DateField::Finished,
+                                    finish_color,
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.select_date_field(DateField::Finished, cx);
