@@ -653,7 +653,7 @@ impl Render for BackloggdView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Icon::new(IconName::NotebookPen).text_color(gold))
+                    .child(crate::backloggd::backloggd_icon().text_color(gpui_kit::rgb(0xB8DCFF)))
                     .child(
                         div()
                             .text_xl()
@@ -994,7 +994,7 @@ impl Render for BackloggdView {
                 .py_12()
                 .items_center()
                 .gap_3()
-                .child(Icon::new(IconName::NotebookPen).size(px(36.0)).text_color(gold))
+                .child(crate::backloggd::backloggd_icon().size(px(36.0)).text_color(gpui_kit::rgb(0xB8DCFF)))
                 .child(
                     div()
                         .text_base()

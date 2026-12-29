@@ -217,7 +217,7 @@ pub(crate) fn drop_game_overlay(collapsed: bool, cx: &App) -> AnyElement {
 pub(crate) struct NavItem {
     pub id: &'static str,
     pub label: SharedString,
-    pub icon: IconName,
+    pub icon: Icon,
     pub route: Route,
     pub active: bool,
     /// Shown after the label, such as a count.
@@ -244,7 +244,7 @@ fn route_shortcut(route: &Route) -> Option<&'static str> {
 struct NavRowSpec {
     id: SharedString,
     label: SharedString,
-    icon: IconName,
+    icon: Icon,
     active: bool,
     collapsed: bool,
     shortcut: Option<&'static str>,
@@ -370,7 +370,7 @@ pub(crate) fn addon_nav_item(
         NavRowSpec {
             id: selector,
             label: entry.title.clone(),
-            icon: IconName::Puzzle,
+            icon: Icon::new(IconName::Puzzle),
             active,
             collapsed,
             shortcut: None,
