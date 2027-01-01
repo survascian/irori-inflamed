@@ -7,7 +7,7 @@
 > | --- | --- | --- |
 > | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/backloggd) |
 > | **`feat/achievements`** | **Achievements Hub & Vault only** (2 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/achievements) |
-> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (40 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Smooth Scroll, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:v1.7.1-mods) |
+> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (41 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Smooth Scroll, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:v1.7.1-mods) |
 
 ### Branch 1: `feat/backloggd` (Backloggd Integration Only)
 
@@ -51,7 +51,7 @@ Cleanly isolated on top of `v1.7.1` (2 commits, 19 files, verified with `cargo c
 
 ### Branch 3: `v1.7.1-mods` (Full Modded `v1.7.1`)
 
-Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, plus 30 additional commits across these areas:
+Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, plus 31 additional commits across these areas:
 
 * **Windows Smooth Mouse-Wheel Scrolling** (`crates/gpui-pre-windows/src/events.rs`, `crates/gpui-pre/src/gestures.rs`, `crates/gpui-pre/src/elements/div.rs`)
   * *Why:* Standard Windows mouse-wheel notches (`3 lines` ≈ `54px`) felt slow and stepped/jittery on tall desktop views compared to modern browsers and launchers, while touchpad/pixel deltas already scrolled smoothly.
@@ -72,9 +72,9 @@ Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, p
 * **Playtime & Stats Enhancements** (`crates/feature-stats/src/playtime_dialog/`, `crates/feature-stats/src/stats/`, `crates/services-backups/src/manual_sessions.rs`)
   * *Why:* Logging historical playtime from before using Irori (or multi-week console playthroughs) was tedious with single-date/raw text entry and hard to visualize or edit afterward.
   * *What:* Calendar & month-range manual playtime picker, span bars, and quick-edit buttons across Stats Overview and Sheet views.
-* **Artwork Picker & Animated Media Fixes** (`crates/services/src/art_cache/encode.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/parts.rs`)
-  * *Why:* Animated SteamGridDB WebP/APNG/WebM assets either failed to decode, showed broken thumbnails, or cluttered the Art Picker with noisy pills.
-  * *What:* Decodes animated WebP/APNG first frames, previews on hover, declutters Art Picker pills, uses `image.url` for animated SteamGridDB thumbs, and decodes `.webm` via `ffmpeg` fallback.
+* **Artwork Picker, Square 1:1 Slot & Animated Media Fixes** (`crates/ui/src/art_picker.rs`, `crates/ui/src/art_slots.rs`, `crates/feature-settings/src/artwork/render.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid.rs`, `crates/services/src/art_cache/encode.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/parts.rs`)
+  * *Why:* Square 1:1 library mode had an `art_square` field in metadata but no **Square** tab in the per-game Artwork editor to view, pick, or clear it; and animated SteamGridDB WebP/APNG/WebM assets either failed to decode, showed broken thumbnails, or cluttered the Art Picker with noisy pills.
+  * *What:* Adds the **Square** tab to the per-game Artwork/Media editor wired into the SteamGridDB `ArtKind::Square` picker; decodes animated WebP/APNG first frames, previews on hover, declutters Art Picker pills, uses `image.url` for animated SteamGridDB thumbs, and decodes `.webm` via `ffmpeg` fallback.
 * **Desktop UI, Store Icons & Personal Fork Identity** (`crates/ui/src/components/store_logo.rs`, `store_badge.rs`, `crates/feature-library/src/view/`, `Cargo.toml`, `assets/brand/irori-mark.svg`, `packaging/irori-modded.ico`, `crates/irori/build.rs`)
   * *Why:* **Other**, **Recomp**, and **Xbox** games lacked crisp store marks and white logos washed out on bright covers without a top-left vignette; popup submenus clipped off-screen when opened near window edges; and running a personal modded build alongside official Irori on Windows needed a distinct icon and app identity to avoid taskbar/shortcut collisions.
   * *What:* Built-in & custom SVG store icons for Other/Recomp/Xbox with full-card tight top-left hover vignette; popup submenu edge-flipping *(currently done by vendoring `crates/gpui-component/` in `Cargo.toml` in `067e947a`)*; and *(fork-only)* blue-flame nightly icon + separate Windows identity (`295f5fb2`).
