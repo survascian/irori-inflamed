@@ -7,7 +7,7 @@
 > | --- | --- | --- |
 > | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/backloggd) |
 > | **`feat/achievements`** | **Achievements Hub & Vault only** (1 commit, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/achievements) |
-> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (37 commits = `feat/backloggd` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
+> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (38 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
 
 ### Branch 1: `feat/backloggd` (Backloggd Integration Only)
 
@@ -46,7 +46,7 @@ Cleanly isolated on top of `v1.7.1` (1 commit, 19 files, `+4,052 / -23`, verifie
 
 ### Branch 3: `v1.7.1-mods` (Full Modded `v1.7.1`)
 
-Includes everything in **`feat/backloggd`** above, plus 28 additional commits across these areas:
+Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, plus 28 additional commits across these areas:
 
 * **Big Picture — Netflix-Style Spotlight Landing Tab** (`crates/feature-bigpicture/src/view/landing.rs`, `input.rs`, `mod.rs`, `crates/ui-bigpicture/src/look.rs`)
   * Neutral Spotlight landing tab with a configurable game pool.
