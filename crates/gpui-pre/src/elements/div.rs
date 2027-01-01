@@ -3328,7 +3328,7 @@ impl Interactivity {
         window: &mut Window,
         _cx: &mut App,
     ) {
-        if let Some(scroll_offset) = self.scroll_offset.clone() {
+        if let Some(scroll_offset_rc) = self.scroll_offset.clone() {
             let ongoing_scroll = self.ongoing_scroll.clone();
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
@@ -3338,7 +3338,7 @@ impl Interactivity {
             let current_view = window.current_view();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut scroll_offset = scroll_offset.borrow_mut();
+                    let mut scroll_offset = scroll_offset_rc.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
 
@@ -3376,10 +3376,64 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    scroll_offset.y += delta_y;
-                    scroll_offset.x += delta_x;
-                    if *scroll_offset != old_scroll_offset {
-                        cx.notify(current_view);
+
+                    // Discrete mouse wheel notches (`ScrollDelta::Lines`) are eased smoothly
+                    // across frames; precise touchpad/pixel deltas stay 1:1 instant.
+                    if !event.delta.precise()
+                        && let Some(ongoing) = &ongoing_scroll
+                        && (!delta_x.is_zero() || !delta_y.is_zero())
+                    {
+                        let (step, start_loop) =
+                            ongoing.borrow_mut().add_smooth_delta(delta_x, delta_y);
+                        scroll_offset.y += step.y;
+                        scroll_offset.x += step.x;
+                        if *scroll_offset != old_scroll_offset {
+                            cx.notify(current_view);
+                        }
+                        if start_loop {
+                            fn schedule_smooth_step(
+                                scroll_offset: Rc<RefCell<Point<Pixels>>>,
+                                ongoing: Rc<RefCell<OngoingScroll>>,
+                                current_view: EntityId,
+                                window: &mut Window,
+                            ) {
+                                window.on_next_frame(move |window, cx| {
+                                    let (step, more) = ongoing.borrow_mut().step_smooth();
+                                    if !step.x.is_zero() || !step.y.is_zero() {
+                                        let mut offset = scroll_offset.borrow_mut();
+                                        let prev = *offset;
+                                        offset.x += step.x;
+                                        offset.y += step.y;
+                                        if *offset != prev {
+                                            cx.notify(current_view);
+                                        }
+                                    }
+                                    if more {
+                                        schedule_smooth_step(
+                                            scroll_offset,
+                                            ongoing,
+                                            current_view,
+                                            window,
+                                        );
+                                    }
+                                });
+                            }
+                            schedule_smooth_step(
+                                scroll_offset_rc.clone(),
+                                ongoing.clone(),
+                                current_view,
+                                window,
+                            );
+                        }
+                    } else {
+                        if let Some(ongoing) = &ongoing_scroll {
+                            ongoing.borrow_mut().cancel_smooth();
+                        }
+                        scroll_offset.y += delta_y;
+                        scroll_offset.x += delta_x;
+                        if *scroll_offset != old_scroll_offset {
+                            cx.notify(current_view);
+                        }
                     }
                 }
             });

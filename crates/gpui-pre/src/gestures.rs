@@ -49,9 +49,104 @@ fn movements_oppose(left: Point<Pixels>, right: Point<Pixels>) -> bool {
 pub struct OngoingScroll {
     last_event: Option<Instant>,
     axis: Option<Axis>,
+    smooth_remaining: Point<Pixels>,
+    smooth_active: bool,
+    smooth_last_frame: Option<Instant>,
 }
 
 impl OngoingScroll {
+    /// Queues a discrete mouse-wheel delta for smooth frame-interpolated scrolling.
+    /// Returns `(immediate_step, should_start_animation_loop)`.
+    pub(crate) fn add_smooth_delta(&mut self, dx: Pixels, dy: Pixels) -> (Point<Pixels>, bool) {
+        // Cancel opposing momentum immediately when the user reverses direction.
+        if (dx > Pixels::ZERO && self.smooth_remaining.x < Pixels::ZERO)
+            || (dx < Pixels::ZERO && self.smooth_remaining.x > Pixels::ZERO)
+        {
+            self.smooth_remaining.x = Pixels::ZERO;
+        }
+        if (dy > Pixels::ZERO && self.smooth_remaining.y < Pixels::ZERO)
+            || (dy < Pixels::ZERO && self.smooth_remaining.y > Pixels::ZERO)
+        {
+            self.smooth_remaining.y = Pixels::ZERO;
+        }
+
+        self.smooth_remaining.x += dx;
+        self.smooth_remaining.y += dy;
+
+        // Apply an immediate first fraction so response latency is 0ms.
+        let step_x = if self.smooth_remaining.x.abs() < px(1.0) {
+            self.smooth_remaining.x
+        } else {
+            self.smooth_remaining.x * 0.24
+        };
+        let step_y = if self.smooth_remaining.y.abs() < px(1.0) {
+            self.smooth_remaining.y
+        } else {
+            self.smooth_remaining.y * 0.24
+        };
+        self.smooth_remaining.x -= step_x;
+        self.smooth_remaining.y -= step_y;
+
+        let more =
+            self.smooth_remaining.x.abs() >= px(0.5) || self.smooth_remaining.y.abs() >= px(0.5);
+        if !more {
+            self.smooth_remaining = Point::default();
+            self.smooth_active = false;
+            self.smooth_last_frame = None;
+            return (Point { x: step_x, y: step_y }, false);
+        }
+
+        let should_start = !self.smooth_active;
+        self.smooth_active = true;
+        self.smooth_last_frame = Some(Instant::now());
+        (Point { x: step_x, y: step_y }, should_start)
+    }
+
+    /// Advances smooth mouse-wheel scrolling by one animation frame.
+    /// Returns `(step, continue_loop)`.
+    pub(crate) fn step_smooth(&mut self) -> (Point<Pixels>, bool) {
+        let now = Instant::now();
+        let dt = self
+            .smooth_last_frame
+            .map(|prev| now.saturating_duration_since(prev).as_secs_f32())
+            .unwrap_or(1.0 / 60.0)
+            .clamp(0.001, 0.05);
+        self.smooth_last_frame = Some(now);
+
+        let factor = 1.0 - (-dt * 18.0).exp();
+        let step_x = if self.smooth_remaining.x.abs() < px(0.5) {
+            self.smooth_remaining.x
+        } else {
+            self.smooth_remaining.x * factor
+        };
+        let step_y = if self.smooth_remaining.y.abs() < px(0.5) {
+            self.smooth_remaining.y
+        } else {
+            self.smooth_remaining.y * factor
+        };
+
+        self.smooth_remaining.x -= step_x;
+        self.smooth_remaining.y -= step_y;
+
+        let more =
+            self.smooth_remaining.x.abs() >= px(0.5) || self.smooth_remaining.y.abs() >= px(0.5);
+        if !more {
+            let final_x = step_x + self.smooth_remaining.x;
+            let final_y = step_y + self.smooth_remaining.y;
+            self.smooth_remaining = Point::default();
+            self.smooth_active = false;
+            self.smooth_last_frame = None;
+            return (Point { x: final_x, y: final_y }, false);
+        }
+        (Point { x: step_x, y: step_y }, true)
+    }
+
+    /// Cancels any active smooth mouse-wheel animation (e.g. when switching to trackpad).
+    pub(crate) fn cancel_smooth(&mut self) {
+        self.smooth_remaining = Point::default();
+        self.smooth_active = false;
+        self.smooth_last_frame = None;
+    }
     /// Filters the given delta to the dominant axis of the current scroll gesture.
     ///
     /// Gestures are delimited by their touch phase when available, with a timeout

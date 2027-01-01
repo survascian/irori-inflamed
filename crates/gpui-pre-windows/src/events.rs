@@ -601,8 +601,12 @@ impl WindowsWindowInner {
                 .get(),
         };
 
-        let wheel_distance =
-            (wparam.signed_hiword() as f32 / WHEEL_DELTA as f32) * wheel_scroll_amount as f32;
+        // Boost discrete Windows wheel lines (~2x) so each notch covers ~108-120px
+        // instead of ~54px, matching modern desktop apps when paired with smooth scroll.
+        const WINDOWS_WHEEL_SPEED_MULTIPLIER: f32 = 2.0;
+        let wheel_distance = (wparam.signed_hiword() as f32 / WHEEL_DELTA as f32)
+            * wheel_scroll_amount as f32
+            * WINDOWS_WHEEL_SPEED_MULTIPLIER;
         let mut cursor_point = POINT {
             x: lparam.signed_loword().into(),
             y: lparam.signed_hiword().into(),

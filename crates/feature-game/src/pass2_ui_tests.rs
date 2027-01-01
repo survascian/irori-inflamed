@@ -292,6 +292,7 @@ fn rich_compat() -> CompatibilityInfo {
             score: 97,
             source: "Steam".into(),
             url: None,
+            display: None,
         }],
         known_fixes: vec!["Set launch option PROTON_ENABLE_NVAPI=1".into()],
         ..Default::default()

@@ -7,6 +7,7 @@
 mod render_hero;
 mod render_sections;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -512,6 +513,8 @@ pub struct AchievementsHubView {
     pub(super) expanded_peek: Option<String>,
     pub(super) search: Entity<InputState>,
     pub(super) images: Entity<LruImageCache>,
+    /// Memoized resolved icon paths/URLs so scrolling never hits `fs::metadata`/`is_file` per frame.
+    pub(super) icon_url_cache: RefCell<HashMap<String, String>>,
 
     // Pinned trophies (persisted)
     pub(super) pinned_keys: Vec<String>,
@@ -578,7 +581,8 @@ impl AchievementsHubView {
             timeline_page: 0,
             expanded_peek: None,
             search,
-            images: LruImageCache::new(256, cx),
+            images: LruImageCache::new(512, cx),
+            icon_url_cache: RefCell::new(HashMap::new()),
             pinned_keys: load_pinned_keys(),
             pinned_resolved: Vec::new(),
             totals: AchievementTotals::default(),
@@ -1226,6 +1230,7 @@ impl AchievementsHubView {
             let res = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.downloading_icons = false;
+                this.icon_url_cache.borrow_mut().clear();
                 if let Some((downloaded, failed, cached)) = res {
                     let msg = if failed == 0 {
                         format!(
@@ -1256,12 +1261,21 @@ impl AchievementsHubView {
         let radius = cx.theme().radius;
         let resolved_url: String = if icon_url.is_empty() {
             String::new()
-        } else if let Some(local) = local_icon_cache_path(icon_url).filter(|p| p.is_file()) {
-            local.to_string_lossy().into_owned()
-        } else if let Some(local_src) = file_uri_to_path(icon_url) {
-            local_src.to_string_lossy().into_owned()
+        } else if let Some(cached) = self.icon_url_cache.borrow().get(icon_url) {
+            cached.clone()
         } else {
-            normalize_achievement_icon_url(icon_url)
+            let resolved =
+                if let Some(local) = local_icon_cache_path(icon_url).filter(|p| p.is_file()) {
+                    local.to_string_lossy().into_owned()
+                } else if let Some(local_src) = file_uri_to_path(icon_url) {
+                    local_src.to_string_lossy().into_owned()
+                } else {
+                    normalize_achievement_icon_url(icon_url)
+                };
+            self.icon_url_cache
+                .borrow_mut()
+                .insert(icon_url.to_string(), resolved.clone());
+            resolved
         };
         let image = (!resolved_url.is_empty())
             .then(|| art_img(&resolved_url, icon_px, true, cx))
