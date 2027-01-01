@@ -5,11 +5,13 @@ use std::sync::Once;
 
 use irori_ui::i18n::{Catalogs, WORKSPACE_CATALOGS};
 
+mod achievements_hub;
 mod playtime_dialog;
 mod stats;
 #[cfg(test)]
 mod ui_tests;
 
+pub use achievements_hub::AchievementsHubView;
 pub use playtime_dialog::open_playtime_dialog;
 pub use stats::StatsView;
 pub use stats::year::{YEAR_REVIEW_CONTEXT, YearReviewView};

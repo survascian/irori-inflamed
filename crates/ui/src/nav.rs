@@ -25,6 +25,8 @@ pub enum Route {
     Stores,
     /// Play time per week, store and game, and streaks.
     Stats,
+    /// Full-library Achievements Hub and trophy cabinet.
+    Achievements,
     /// A year's play told as full-window stories; `None` opens the year
     /// the review picks (see the stats page).
     YearInReview(Option<i32>),
@@ -45,6 +47,7 @@ impl Route {
             }
             Route::Stores => "stores",
             Route::Stats | Route::YearInReview(_) => "stats",
+            Route::Achievements => "achievements",
             Route::BigPicture => "big-picture",
             Route::Onboarding => "onboarding",
         }
@@ -209,6 +212,31 @@ pub fn navigator(cx: &App) -> Entity<Navigator> {
 /// Navigate to a route.
 pub fn navigate(route: Route, cx: &mut App) {
     navigator(cx).update(cx, |n, cx| n.go(route, cx));
+}
+
+#[derive(Default)]
+struct PendingAchievementsTab(Option<GameId>);
+
+impl Global for PendingAchievementsTab {}
+
+/// Navigate to a game's page and land directly on its Achievements tab.
+pub fn open_game_achievements(id: GameId, cx: &mut App) {
+    cx.set_global(PendingAchievementsTab(Some(id.clone())));
+    navigate(Route::Game(id), cx);
+}
+
+/// Consumes a one-shot request to open `id` on its Achievements tab.
+pub fn take_game_achievements_tab(id: &GameId, cx: &mut App) -> bool {
+    if !cx.has_global::<PendingAchievementsTab>() {
+        return false;
+    }
+    let state = cx.global_mut::<PendingAchievementsTab>();
+    if state.0.as_ref() == Some(id) {
+        state.0 = None;
+        true
+    } else {
+        false
+    }
 }
 
 pub fn go_back(cx: &mut App) {

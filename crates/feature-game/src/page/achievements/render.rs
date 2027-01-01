@@ -143,6 +143,23 @@ impl GamePage {
                 }))
         });
 
+        let edit_active = self.achievement_edit_mode;
+        let edit_button = Button::new("achievements-edit-unlocks")
+            .small()
+            .when(edit_active, |b| b.primary())
+            .when(!edit_active, |b| b.ghost())
+            .rounded_full()
+            .icon(IconName::Check)
+            .label(if edit_active {
+                "Done Editing"
+            } else {
+                "Edit Unlocks"
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.achievement_edit_mode = !this.achievement_edit_mode;
+                cx.notify();
+            }));
+
         let toolbar = between_row().gap_3().flex_wrap().child(state_pills).child(
             h_flex()
                 .flex_1()
@@ -153,6 +170,7 @@ impl GamePage {
                 .justify_end()
                 .child(search)
                 .child(sort_menu)
+                .child(edit_button)
                 .children(reveal_button),
         );
 

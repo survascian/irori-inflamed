@@ -39,6 +39,14 @@ pub(crate) fn achievement(item: &serde_json::Value) -> Option<irori_core::Achiev
             None
         },
         points: item["gamerscore"].as_u64().map_or(0, |p| p as u32),
+        rarity: item["rarity"]["currentPercentage"]
+            .as_f64()
+            .or_else(|| item["rarityPercent"].as_f64())
+            .unwrap_or(0.0) as f32,
+        rarity_label: item["rarity"]["currentCategory"]
+            .as_str()
+            .unwrap_or("")
+            .to_string(),
         progress: item["progress"].as_f64().map(|p| (p / 100.0) as f32),
         ..Default::default()
     })

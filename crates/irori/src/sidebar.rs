@@ -231,6 +231,8 @@ fn route_shortcut(route: &Route) -> Option<&'static str> {
         Route::Stores => ("⌘3", "Ctrl+3"),
         #[cfg(feature = "feature-stats")]
         Route::Stats => ("⌘6", "Ctrl+6"),
+        #[cfg(feature = "feature-stats")]
+        Route::Achievements => ("⌘5", "Ctrl+5"),
         Route::Settings(_) => ("⌘,", "Ctrl+,"),
         _ => return None,
     };

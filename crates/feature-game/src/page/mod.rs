@@ -225,6 +225,8 @@ pub struct GamePage {
     achievement_view: achievements::RowsCache,
     /// Hidden achievements the user chose to see.
     achievement_reveal: achievements::Reveal,
+    /// When enabled, each achievement row shows an Unlock / Relock toggle for manual tracking.
+    achievement_edit_mode: bool,
     launch_options: Vec<LaunchOption>,
     launch_select: Entity<ChoiceSelect>,
     selected_option: Option<LaunchOption>,
@@ -477,6 +479,7 @@ impl GamePage {
             journal_query,
             achievement_view: achievements::RowsCache::default(),
             achievement_reveal: achievements::Reveal::default(),
+            achievement_edit_mode: false,
             launch_options: Vec::new(),
             launch_select,
             selected_option: None,

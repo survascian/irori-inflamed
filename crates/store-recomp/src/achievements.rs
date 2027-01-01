@@ -5,13 +5,158 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::Result;
-use irori_core::{Achievement, AchievementSignal};
+use irori_core::util::rfc3339_from_unix;
+use irori_core::{Achievement, AchievementSignal, AchievementSource};
 use irori_file_achievements::rexglue;
+use serde_json::Value;
 
 use crate::RecompStore;
 use crate::records::InstalledRecord;
 
 const LOCAL_CACHE_LANG: &str = "local";
+
+fn aw_next_snapshot_path() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    let p = PathBuf::from(appdata)
+        .join("Achievement Watcher Next")
+        .join("cache")
+        .join("library_snapshot")
+        .join("library.json");
+    p.is_file().then_some(p)
+}
+
+fn norm_match_key(s: &str) -> String {
+    let lower = s
+        .to_ascii_lowercase()
+        .replace("judgement", "judgment")
+        .replace("gears of war", "gears")
+        .replace("gears-of-war", "gears")
+        .replace("reimagined", "")
+        .replace("recompiled", "")
+        .replace("pc-port", "")
+        .replace("pcport", "")
+        .replace("recomp", "")
+        .replace("-pc", "")
+        .replace("1", "");
+    lower
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+/// Reads the full achievement list (unlocked + locked + real names, descriptions, icons, rarity)
+/// for a recomp game from Achievement Watcher Next's `cache/library_snapshot/library.json`.
+fn read_from_aw_next_snapshot(app_name: &str, title: &str) -> Option<Vec<Achievement>> {
+    let snap_path = aw_next_snapshot_path()?;
+    let text = std::fs::read_to_string(&snap_path).ok()?;
+    let root: Value = serde_json::from_str(&text).ok()?;
+    let games = root.get("games")?.as_array()?;
+
+    let q_app = norm_match_key(app_name);
+    let q_title = norm_match_key(title);
+
+    let matched = games.iter().find(|g| {
+        let Some(g_name) = g.get("name").and_then(|v| v.as_str()) else {
+            return false;
+        };
+        let gn = norm_match_key(g_name);
+        if gn.is_empty() {
+            return false;
+        }
+        if !q_title.is_empty() && (gn == q_title || (gn.len() >= 5 && (gn.contains(&q_title) || q_title.contains(&gn)))) {
+            return true;
+        }
+        if !q_app.is_empty() && (gn == q_app || (gn.len() >= 5 && (gn.contains(&q_app) || q_app.contains(&gn)))) {
+            return true;
+        }
+        false
+    })?;
+
+    let list = matched.pointer("/achievement/list")?.as_array()?;
+    if list.is_empty() {
+        return None;
+    }
+
+    let mut out = Vec::with_capacity(list.len());
+    for (idx, item) in list.iter().enumerate() {
+        let key = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| (idx + 1).to_string());
+        let display_name = item
+            .get("displayName")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&key)
+            .to_owned();
+        let description = item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let achieved = item
+            .get("Achieved")
+            .or_else(|| item.get("achieved"))
+            .or_else(|| item.get("earned"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let unlock_time = item
+            .get("UnlockTime")
+            .or_else(|| item.get("unlockTime"))
+            .or_else(|| item.get("earned_time"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let unlocked_at = if achieved {
+            Some(
+                if unlock_time > 0 {
+                    rfc3339_from_unix(unlock_time).unwrap_or_default()
+                } else {
+                    String::new()
+                },
+            )
+        } else {
+            None
+        };
+        let hidden = match item.get("hidden") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+            Some(Value::String(s)) => s == "1" || s.eq_ignore_ascii_case("true"),
+            _ => false,
+        };
+        let icon = item
+            .get("icon")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let icon_gray = item
+            .get("icongray")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| icon.clone());
+        let points = item
+            .get("gamerscore")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32;
+
+        out.push(Achievement {
+            id: key.clone(),
+            key,
+            visible: achieved || !hidden,
+            name: display_name,
+            description,
+            image_unlocked: icon,
+            image_locked: icon_gray,
+            unlocked_at,
+            points,
+            source: Some(AchievementSource::LocalFile),
+            ..Default::default()
+        });
+    }
+
+    Some(out)
+}
 
 impl RecompStore {
     /// Per-port isolated directories checked for ReXGlue achievement files:
@@ -54,8 +199,21 @@ impl RecompStore {
             .map(|c| c.list)
             .unwrap_or_default();
 
-        let live = match Self::blocking(move || rexglue::discover_in_dirs(&roots)).await {
-            Ok(Ok(Some(set))) => set.achievements,
+        let app_name_owned = app_name.to_owned();
+        let title_owned = rec.title.clone();
+        let live = match Self::blocking(move || {
+            // 1. Prefer Achievement Watcher Next's full recomp achievement snapshot (covers PS4 Recomp like
+            //    Bloodborne, all COGBox Gears titles, Forza Horizon 1, Uncharted, etc. with
+            //    complete locked + unlocked lists and local icons).
+            if let Some(aw_next_list) = read_from_aw_next_snapshot(&app_name_owned, &title_owned) {
+                return Ok(Some(aw_next_list));
+            }
+            // 2. Fallback to standalone local ReXGlue/COGBox file discovery.
+            rexglue::discover_in_dirs(&roots).map(|opt| opt.map(|set| set.achievements))
+        })
+        .await
+        {
+            Ok(Ok(Some(list))) => list,
             Ok(Ok(None)) => return Ok(cached),
             Ok(Err(e)) => {
                 tracing::debug!("reading ReXGlue achievements for {app_name}: {e:#}");
@@ -86,7 +244,7 @@ impl RecompStore {
         };
         let roots = self.port_achievement_roots(app_name, &rec);
         let maybe_x360 = is_x360_or_unknown_origin(rec.origin.as_deref());
-        let paths = Self::blocking(move || {
+        let mut paths = Self::blocking(move || {
             if !maybe_x360 && !rexglue::has_rexglue_markers(&roots) {
                 return Vec::new();
             }
@@ -94,6 +252,12 @@ impl RecompStore {
         })
         .await
         .unwrap_or_default();
+
+        if let Some(snap) = aw_next_snapshot_path()
+            && !paths.contains(&snap)
+        {
+            paths.push(snap);
+        }
 
         if paths.is_empty() {
             AchievementSignal::None
