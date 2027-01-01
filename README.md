@@ -6,8 +6,8 @@
 > | Branch | Summary | Links |
 > | --- | --- | --- |
 > | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/backloggd) |
-> | **`feat/achievements`** | **Achievements Hub & Vault only** (1 commit, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/achievements) |
-> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (38 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:v1.7.1-mods) |
+> | **`feat/achievements`** | **Achievements Hub & Vault only** (2 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/achievements) |
+> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (40 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Smooth Scroll, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:v1.7.1-mods) |
 
 ### Branch 1: `feat/backloggd` (Backloggd Integration Only)
 
@@ -31,11 +31,11 @@ Cleanly isolated on top of `v1.7.1` (9 commits, 19 files, `+5,715 / -35`, verifi
 
 ### Branch 2: `feat/achievements` (Achievements Hub & Vault Only)
 
-Cleanly isolated on top of `v1.7.1` (1 commit, 19 files, `+4,052 / -23`, verified with `cargo check -p irori` with zero warnings):
+Cleanly isolated on top of `v1.7.1` (2 commits, 19 files, verified with `cargo check -p irori` with zero warnings):
 
 * **Full-Library Achievements Hub & Trophy Cabinet** (`crates/feature-stats/src/achievements_hub/mod.rs`, `render_hero.rs`, `render_sections.rs`, `crates/ui/src/nav.rs`, `crates/irori/src/pages.rs`, `crates/irori/src/shell/render.rs`, `crates/irori/src/sidebar.rs`)
-  * *Why:* Achievements were previously siloed inside individual game pages with no cross-library overview or trophy cabinet, and clicking a game from an achievement summary landed on the game's default tab instead of its Achievements tab.
-  * *What:* Dedicated sidebar page (`Route::Achievements`, `Ctrl+5` / `⌘5`) summarizing achievements across the entire library, plus one-shot deep-link navigation (`open_game_achievements`, `crates/feature-game/src/page/info.rs`).
+  * *Why:* Achievements were previously siloed inside individual game pages with no cross-library overview or trophy cabinet, clicking a game from an achievement summary landed on the game's default tab instead of its Achievements tab, and per-frame disk `is_file()` checks + date parsing + double `ScrollHandle` wrapping made scrolling jittery.
+  * *What:* Dedicated sidebar page (`Route::Achievements`, `Ctrl+5` / `⌘5`) summarizing achievements across the entire library, one-shot deep-link navigation (`open_game_achievements`, `crates/feature-game/src/page/info.rs`), memoized icon-path & short-date caches (`LruImageCache(512)`), and direct `.overflow_y_scroll().track_scroll(&self.scroll)` + `.vertical_scrollbar(&self.scroll)` for smooth scrolling.
 * **Permanent Local Achievement Vault & Manual Edit Mode** (`crates/services/src/achievements.rs`, `crates/feature-game/src/page/achievements/render.rs`, `rows.rs`, `crates/feature-game/src/page/mod.rs`)
   * *Why:* Uninstalling a game (especially non-Steam, DRM-free, or recomp titles) could wipe its local achievement state from view, and offline/untracked unlocks had no way to be corrected manually.
   * *What:* Permanent vault under `%APPDATA%\irori\achievements\` (`vault/`, `manual_overrides.json`, plus 10 rotating backups) so earned achievements never regress, paired with an **Edit Unlocks** mode (**Mark Unlocked / Relock**) on the game page.
@@ -51,7 +51,11 @@ Cleanly isolated on top of `v1.7.1` (1 commit, 19 files, `+4,052 / -23`, verifie
 
 ### Branch 3: `v1.7.1-mods` (Full Modded `v1.7.1`)
 
-Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, plus 28 additional commits across these areas:
+Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, plus 30 additional commits across these areas:
+
+* **Windows Smooth Mouse-Wheel Scrolling** (`crates/gpui-pre-windows/src/events.rs`, `crates/gpui-pre/src/gestures.rs`, `crates/gpui-pre/src/elements/div.rs`)
+  * *Why:* Standard Windows mouse-wheel notches (`3 lines` ≈ `54px`) felt slow and stepped/jittery on tall desktop views compared to modern browsers and launchers, while touchpad/pixel deltas already scrolled smoothly.
+  * *What:* `2.4x` Windows wheel multiplier paired with frame-rate-independent exponential smooth scrolling (`window.on_next_frame`) for discrete `ScrollDelta::Lines` wheel notches (immediate 14% first step, instant direction-reversal cancel, while leaving `ScrollDelta::Pixels` / trackpads 1:1 instant).
 
 * **Big Picture — Netflix-Style Spotlight Landing Tab** (`crates/feature-bigpicture/src/view/landing.rs`, `input.rs`, `mod.rs`, `crates/ui-bigpicture/src/look.rs`)
   * *Why:* Wanted a relaxed, couch-friendly "attract/discovery" landing view that showcases your library like a streaming app without immediately trapping focus in a dense grid—and pressing Back/Esc from Home or Spotlight should cleanly return to desktop instead of feeling stuck.
