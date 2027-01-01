@@ -1,11 +1,12 @@
 > [!NOTE]
 > **About this fork (`survascian/irori-backloggd`)**
 >
-> This fork contains **two separate branches** based on upstream [`v1.7.1`](https://github.com/irori-app/irori/releases/tag/v1.7.1) so the Backloggd integration can be reviewed cleanly on its own while also making my full modded `v1.7.1` build available for reference. *(Neither branch touches `main` or includes any unrelated/unreleased experiments.)*
+> This fork contains **three separate branches** based on upstream [`v1.7.1`](https://github.com/irori-app/irori/releases/tag/v1.7.1) so each major feature can be reviewed cleanly on its own while also making my full modded `v1.7.1` build available for reference. *(None of these branches touch `main` or include unrelated/unreleased experiments.)*
 >
 > | Branch | Summary | Links |
 > | --- | --- | --- |
 > | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/backloggd) |
+> | **`feat/achievements`** | **Achievements Hub & Vault only** (1 commit, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/achievements) |
 > | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (37 commits = `feat/backloggd` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
 
 ### Branch 1: `feat/backloggd` (Backloggd Integration Only)
@@ -26,7 +27,24 @@ Cleanly isolated on top of `v1.7.1` (9 commits, 19 files, `+5,715 / -35`, verifi
 * **Game Page Rating Pills (Backloggd + Steam)** (`crates/feature-game/src/compat_source.rs`, `crates/feature-game/src/hooks.rs`, `crates/feature-game/src/page/compat.rs`, `crates/feature-game/src/page/details.rs`, `crates/feature-game/src/page/details/helpers.rs`, `crates/feature-game/src/page/reception.rs`)
   * Displays Backloggd average rating and Steam user review % pills in both the **About** card and **Details** panel.
 
-### Branch 2: `v1.7.1-mods` (Full Modded `v1.7.1`)
+### Branch 2: `feat/achievements` (Achievements Hub & Vault Only)
+
+Cleanly isolated on top of `v1.7.1` (1 commit, 19 files, `+4,052 / -23`, verified with `cargo check -p irori` with zero warnings):
+
+* **Full-Library Achievements Hub & Trophy Cabinet** (`crates/feature-stats/src/achievements_hub/mod.rs`, `render_hero.rs`, `render_sections.rs`, `crates/ui/src/nav.rs`, `crates/irori/src/pages.rs`, `crates/irori/src/shell/render.rs`, `crates/irori/src/sidebar.rs`)
+  * New sidebar page (`Route::Achievements`, `Ctrl+5` / `⌘5`) summarizing achievements across the entire library.
+  * One-shot deep-link navigation (`open_game_achievements`) straight to a game's Achievements tab (`crates/feature-game/src/page/info.rs`).
+* **Permanent Local Achievement Vault & Manual Edit Mode** (`crates/services/src/achievements.rs`, `crates/feature-game/src/page/achievements/render.rs`, `rows.rs`, `crates/feature-game/src/page/mod.rs`)
+  * Stores achievement snapshots and manual overrides under `%APPDATA%\irori\achievements\` (`vault/`, `manual_overrides.json`, plus 10 rotating backups) so uninstalling a game never erases earned achievements.
+  * Adds **Edit Unlocks** mode on the game page with **Mark Unlocked / Relock** toggles per achievement.
+* **Optional Achievement Watcher Next Snapshot Fallback** (`crates/services/src/achievements.rs`, `crates/store-recomp/src/achievements.rs`, `crates/feature-stats/src/achievements_hub/mod.rs`)
+  * Reads standard `%APPDATA%\Achievement Watcher Next\cache\library_snapshot\library.json` when present (for uninstalled/recomp metadata, rarity %, and local icons) and gracefully no-ops when Achievement Watcher Next is not installed.
+* **Xbox Achievements Rarity & Contract v4** (`crates/xbox/src/api.rs`, `crates/store-xbox/src/launch.rs`)
+  * Requests Xbox achievements contract `"4"` and parses `rarity.currentPercentage` and `rarity.currentCategory`.
+* **ReXGlue & COGBox Local Achievement Catalogs** (`crates/file-achievements/src/rexglue.rs`)
+  * Parses COGBox `achievements/<TITLE_ID>/catalog.txt` and ReXGlue `cache/achievements/catalog.tsv` with local PNG icon resolution.
+
+### Branch 3: `v1.7.1-mods` (Full Modded `v1.7.1`)
 
 Includes everything in **`feat/backloggd`** above, plus 28 additional commits across these areas:
 
