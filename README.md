@@ -1,12 +1,63 @@
 > [!NOTE]
 > **About this fork (`survascian/irori-backloggd`)**
 >
-> This fork contains **two separate branches** based on upstream [`v1.7.1`](https://github.com/irori-app/irori/releases/tag/v1.7.1) so the Backloggd integration can be reviewed cleanly on its own while also making my full modded `v1.7.1` build available for reference:
+> This fork contains **two separate branches** based on upstream [`v1.7.1`](https://github.com/irori-app/irori/releases/tag/v1.7.1) so the Backloggd integration can be reviewed cleanly on its own while also making my full modded `v1.7.1` build available for reference. *(Neither branch touches `main` or includes any unrelated/unreleased experiments.)*
 >
-> | Branch | Scope | Links |
+> | Branch | Summary | Links |
 > | --- | --- | --- |
-> | **`feat/backloggd`** | **Backloggd integration only** (19 files, compiles standalone on `v1.7.1`): WebView login & session sync (`crates/sign-in/src/backloggd.rs`), Backloggd service/playthroughs/ratings (`crates/services/src/backloggd.rs`), native GPUI review modal & unified calendar (`crates/ui/src/backloggd.rs`), native GPUI sidebar hub (`crates/ui/src/backloggd_page.rs`), and game page Backloggd/Steam rating pills. | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/backloggd) |
-> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (37 commits): includes everything in `feat/backloggd`, plus Big Picture Spotlight landing tab & Showcase polish, IGDB/YouTube trailer fallback & desktop trailer picker, native Riot Games launcher support, calendar/month-range manual playtime picker, animated WebP/APNG/WebM art picker fixes, and custom store icons. *(Note: `crates/gpui-component/` is only vendored here for a popup-submenu edge-flip fix in `067e947a`, and `295f5fb2` is just personal fork branding/Windows ID.)* | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
+> | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/backloggd) |
+> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (37 commits = `feat/backloggd` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
+
+### Branch 1: `feat/backloggd` (Backloggd Integration Only)
+
+Cleanly isolated on top of `v1.7.1` (9 commits, 19 files, `+5,715 / -35`, verified with `cargo check -p irori`):
+
+* **WebView Sign-In & Session Sync** (`crates/sign-in/src/backloggd.rs`, `crates/sign-in/src/lib.rs`)
+  * Native Backloggd login flow and persistent session cookie sync.
+* **Backloggd Service & Data Layer** (`crates/services/src/backloggd.rs`, `crates/services/src/lib.rs`)
+  * Game matching, review/log submission, playthrough history fetching, Backloggd average rating lookup, and Steam user review % via `appreviewhistogram` API (with `storesearch` fallback).
+* **Native GPUI Review & Playthrough Modal** (`crates/ui/src/backloggd.rs`, `crates/feature-game/src/page/menu/helpers.rs`, `crates/feature-library/src/view/menus.rs`)
+  * Accessible from game page and library context menus.
+  * Unified calendar showing start date, finish date, and playthrough range together.
+  * Prompts to view/edit existing playthroughs or create a new log.
+* **Native GPUI Backloggd Sidebar Hub** (`crates/ui/src/backloggd_page.rs`, `crates/irori/src/pages.rs`, `crates/irori/src/shell/render.rs`, `crates/irori/src/sidebar.rs`, `crates/ui/src/nav.rs`)
+  * Dedicated sidebar hub page and persistent WebView launcher.
+  * Custom Backloggd `B` + underline SVG logo and `NotebookPen` iconography across nav, menus, and hub.
+* **Game Page Rating Pills (Backloggd + Steam)** (`crates/feature-game/src/compat_source.rs`, `crates/feature-game/src/hooks.rs`, `crates/feature-game/src/page/compat.rs`, `crates/feature-game/src/page/details.rs`, `crates/feature-game/src/page/details/helpers.rs`, `crates/feature-game/src/page/reception.rs`)
+  * Displays Backloggd average rating and Steam user review % pills in both the **About** card and **Details** panel.
+
+### Branch 2: `v1.7.1-mods` (Full Modded `v1.7.1`)
+
+Includes everything in **`feat/backloggd`** above, plus 28 additional commits across these areas:
+
+* **Big Picture — Netflix-Style Spotlight Landing Tab** (`crates/feature-bigpicture/src/view/landing.rs`, `input.rs`, `mod.rs`, `crates/ui-bigpicture/src/look.rs`)
+  * Neutral Spotlight landing tab with a configurable game pool.
+  * 10-second auto-cycle carousel (timer resets on every manual page change), left/right edge carousel arrows, and preloaded next-game descriptions.
+  * Plays trailers immediately on the backdrop; pressing **Down** reveals **Play/Install**, **Details**, and **Trailer** buttons with simplified labels and controller-aware glyphs.
+  * Pressing **Esc / Back** from Home or Spotlight exits back to desktop.
+* **Big Picture — Home Showcase, Navigation & Clearlogo Polish** (`crates/feature-bigpicture/src/view/home.rs`, `showcase.rs`, `chrome.rs`, `chrome/hints.rs`, `ambient.rs`, `ambient_prefetch.rs`, `crates/feature-bp-overlay/src/quick_access/`)
+  * Neutral HeaderBar focus on Home/Library tabs to pause trailers.
+  * Debounced & cancellable trailer/description lookups during fast scrolling.
+  * Compacted shelf tabs and trimmed top-bar height to prevent shelf pill top-clipping; pulled Showcase rail and game list closer to header.
+  * Removed redundant Showcase footer and Play/Details footer hints; anchored hero info closer to bottom; removed Play icon on Home Showcase buttons to match controller-only glyphs; fixed Showcase glow clipping.
+  * Removed dashboard tags and prioritized user metadata when resolving descriptions.
+  * Smart aspect-balanced clearlogo scaler + **Logo scale** stepper in Quick Access.
+* **Big Picture & Desktop — Trailers & Media Playback** (`crates/media-hls/src/ytdlp.rs`, `crates/extras/src/igdb/`, `crates/services/src/custom_trailers.rs`, `crates/ui/src/trailer_picker.rs`, `crates/ui/src/ambient_media/preview.rs`, `crates/ui/src/animated_backdrop.rs`)
+  * IGDB / YouTube trailer fallback for non-Steam games via `yt-dlp`.
+  * Desktop **"Choose preview trailer"** picker modal to override Big Picture preview trailers per game.
+  * Auto-fades Big Picture UI after 12 seconds of trailer playback and restores on loop.
+  * Passes `-y` to `ffmpeg` so Windows WASAPI named-pipe audio opens reliably.
+* **Native Riot Games Launcher Support** (`crates/store-launchers/src/riot.rs`, `scan.rs`, `store_impl.rs`)
+  * Native Riot Games discovery, Vanguard-safe process tracking, and custom Riot fist icon.
+* **Playtime & Stats Enhancements** (`crates/feature-stats/src/playtime_dialog/`, `crates/feature-stats/src/stats/`, `crates/services-backups/src/manual_sessions.rs`)
+  * Calendar & month-range manual playtime picker, span bars, and quick-edit buttons in Stats Overview and Sheet views.
+* **Artwork Picker & Animated Media Fixes** (`crates/services/src/art_cache/encode.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/parts.rs`)
+  * Decodes animated WebP/APNG first frames, adds hover preview, and declutters Art Picker pills.
+  * Uses `image.url` for animated SteamGridDB thumbnails and decodes `.webm` via `ffmpeg` fallback.
+* **Desktop UI, Store Icons & Personal Fork Identity** (`crates/ui/src/components/store_logo.rs`, `store_badge.rs`, `crates/feature-library/src/view/`, `Cargo.toml`, `assets/brand/irori-mark.svg`, `packaging/irori-modded.ico`, `crates/irori/build.rs`)
+  * Built-in & custom SVG store icons for **Other**, **Recomp**, and **Xbox**, plus a full-card tight top-left vignette for store icon hover shadows.
+  * Flips popup submenus left/up when near window edges *(currently done by vendoring `crates/gpui-component/` in `Cargo.toml` in `067e947a`)*.
+  * *(Fork-only)* Blue-flame nightly icon and separate Windows app identity (`295f5fb2`).
 
 ---
 
