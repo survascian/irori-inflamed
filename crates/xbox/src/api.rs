@@ -536,11 +536,12 @@ impl Client {
                 query.push(("continuationToken", token.clone()));
             }
             let page: AchievementPage = self
-                .data(
+                .data_with_contract(
                     self.http()?.get(&url).query(&query),
                     session,
                     language,
                     "achievements",
+                    "4",
                 )
                 .await?;
             all.extend(page.achievements);

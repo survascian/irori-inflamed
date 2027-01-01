@@ -6379,7 +6379,10 @@ dependencies = [
  "irori-services-backups",
  "irori-ui",
  "parking_lot",
+ "reqwest",
  "resvg 0.46.0",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

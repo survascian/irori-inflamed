@@ -412,6 +412,21 @@ impl Pages {
                 cx.new(|cx| irori_ui::backloggd_page::BackloggdView::new(window, cx))
                     .into()
             }
+            Route::Achievements => {
+                #[cfg(feature = "feature-stats")]
+                {
+                    cx.new(|cx| irori_stats::AchievementsHubView::new(window, cx))
+                        .into()
+                }
+                #[cfg(not(feature = "feature-stats"))]
+                {
+                    cx.new(|_| UnavailableFeatureView {
+                        icon: gpui_kit::assets::IconName::Trophy,
+                        title_key: "library.stats.achievements.title",
+                    })
+                    .into()
+                }
+            }
             // Rebuilt on each visit so the numbers are fresh.
             Route::Stats => {
                 #[cfg(feature = "feature-stats")]

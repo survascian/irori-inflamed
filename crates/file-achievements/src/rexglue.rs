@@ -312,10 +312,10 @@ fn resolve_metadata_icon(base_dir: &Path, rel: &str) -> String {
 pub fn discover_in_dirs(roots: &[PathBuf]) -> Result<Option<ReXGlueAchievementSet>> {
     let unique_roots = dedup_paths(roots);
     let candidates = find_unlock_candidates(&unique_roots);
-    let metadata = load_first_metadata(&unique_roots);
     let watch = watch_paths(&unique_roots);
 
     let (title_id, unlocks, parse_error) = read_primary_title_unlocks(&candidates);
+    let metadata = load_first_metadata(&unique_roots, title_id.as_deref());
 
     if let Some(err) = parse_error
         && unlocks.is_empty()
@@ -581,26 +581,215 @@ fn list_title_toml_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn load_first_metadata(roots: &[PathBuf]) -> Vec<MetadataEntry> {
+fn load_first_metadata(roots: &[PathBuf], title_id: Option<&str>) -> Vec<MetadataEntry> {
+    // 1. Standard ReXGlue `metadata/achievements.toml` or `achievements.toml`
     for root in roots {
-        let Some(path) = find_metadata_file(root) else {
-            continue;
-        };
-        let base_dir = path.parent().unwrap_or(root);
-        match read_bounded_utf8(&path, MAX_REXGLUE_TOML_BYTES)
-            .and_then(|text| parse_metadata_toml(&text, base_dir))
-        {
-            Ok(entries) if !entries.is_empty() => return entries,
-            Ok(_) => {}
-            Err(e) => {
-                tracing::debug!(
-                    "ignoring invalid ReXGlue metadata {}: {e:#}",
-                    path.display()
-                );
+        if let Some(path) = find_metadata_file(root) {
+            let base_dir = path.parent().unwrap_or(root);
+            match read_bounded_utf8(&path, MAX_REXGLUE_TOML_BYTES)
+                .and_then(|text| parse_metadata_toml(&text, base_dir))
+            {
+                Ok(entries) if !entries.is_empty() => return entries,
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::debug!(
+                        "ignoring invalid ReXGlue metadata {}: {e:#}",
+                        path.display()
+                    );
+                }
             }
         }
     }
+
+    // 2. COGBox `achievements/<TITLE_ID>/catalog.txt` (checks root + up to 2 ancestor dirs
+    //    because COGBox keeps `achievements/<TITLE_ID>/` at the collection root while the
+    //    per-game executable lives under `<Collection>/<Game>/<port>/`).
+    if let Some(tid) = title_id {
+        for base in ancestor_search_roots(roots) {
+            if let Some(ach_dir) = find_child_dir_ci(&base, "achievements")
+                && let Some(tid_dir) = find_child_dir_ci(&ach_dir, tid)
+                && let Some(cat_file) = find_child_file_ci(&tid_dir, "catalog.txt")
+                && let Ok(text) = read_bounded_utf8(&cat_file, MAX_REXGLUE_TOML_BYTES)
+            {
+                let entries = parse_cogbox_catalog_txt(&text, &tid_dir);
+                if !entries.is_empty() {
+                    return entries;
+                }
+            }
+        }
+    }
+
+    // 3. ReXGlue launcher catalog (`cache/achievements/catalog.tsv`, e.g. Forza Horizon 1 ReImagined)
+    for base in ancestor_search_roots(roots) {
+        if let Some(cache_dir) = find_child_dir_ci(&base, "cache")
+            && let Some(ach_dir) = find_child_dir_ci(&cache_dir, "achievements")
+            && let Some(tsv_file) = find_child_file_ci(&ach_dir, "catalog.tsv")
+            && let Ok(text) = read_bounded_utf8(&tsv_file, MAX_REXGLUE_TOML_BYTES)
+        {
+            let entries = parse_rexglue_catalog_tsv(&text, &ach_dir);
+            if !entries.is_empty() {
+                return entries;
+            }
+        }
+    }
+
     Vec::new()
+}
+
+fn ancestor_search_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for root in roots {
+        let mut cur = Some(root.as_path());
+        for _ in 0..3 {
+            let Some(p) = cur else { break };
+            if !p.as_os_str().is_empty() && seen.insert(p.to_path_buf()) {
+                out.push(p.to_path_buf());
+            }
+            cur = p.parent();
+        }
+    }
+    out
+}
+
+/// Parses COGBox's `achievements/<TITLE_ID>/catalog.txt` (`# COGBox achievement catalog 1`)
+/// and resolves local PNG icons under `<catalog_dir>/icons/<id>.png`.
+fn parse_cogbox_catalog_txt(content: &str, catalog_dir: &Path) -> Vec<MetadataEntry> {
+    let mut entries = Vec::new();
+    let mut current: Option<(MetadataEntry, Option<u32>)> = None;
+
+    let flush = |cur: Option<(MetadataEntry, Option<u32>)>, out: &mut Vec<MetadataEntry>| {
+        if let Some((mut entry, image_id)) = cur
+            && entry.id > 0
+        {
+            entry.icon_url = resolve_catalog_icon(catalog_dir, entry.id, image_id);
+            out.push(entry);
+        }
+    };
+
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.eq_ignore_ascii_case("[achievement]") {
+            flush(current.take(), &mut entries);
+            current = Some((MetadataEntry::default(), None));
+            continue;
+        }
+        let Some((ref mut entry, ref mut image_id)) = current else {
+            continue;
+        };
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let val = v.trim();
+        match k.trim().to_ascii_lowercase().as_str() {
+            "id" => {
+                if let Ok(n) = val.parse::<u32>() {
+                    entry.id = n;
+                }
+            }
+            "gamerscore" => {
+                if let Ok(n) = val.parse::<u32>() {
+                    entry.gamerscore = n;
+                }
+            }
+            "flags" => {
+                if let Ok(n) = val.parse::<u32>() {
+                    entry.flags = n;
+                }
+            }
+            "image" => {
+                if let Ok(n) = val.parse::<u32>() {
+                    *image_id = Some(n);
+                }
+            }
+            "label" => entry.label = val.to_owned(),
+            "description" => entry.description = val.to_owned(),
+            "unachieved" => entry.unachieved_description = val.to_owned(),
+            _ => {}
+        }
+    }
+    flush(current, &mut entries);
+    entries
+}
+
+/// Parses ReXGlue's `cache/achievements/catalog.tsv` (`A` definition rows + `T` localized text rows).
+fn parse_rexglue_catalog_tsv(content: &str, catalog_dir: &Path) -> Vec<MetadataEntry> {
+    let mut by_id: BTreeMap<u32, (MetadataEntry, Option<u32>, bool)> = BTreeMap::new();
+
+    for raw in content.lines() {
+        let line = raw.trim_start_matches('\u{feff}');
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let cells: Vec<&str> = line.split('\t').collect();
+        if cells.len() < 5 {
+            continue;
+        }
+        let Ok(id) = cells[1].trim().parse::<u32>() else {
+            continue;
+        };
+        if id == 0 {
+            continue;
+        }
+        let slot = by_id.entry(id).or_insert_with(|| {
+            let mut e = MetadataEntry::default();
+            e.id = id;
+            (e, None, false)
+        });
+        match cells[0].trim() {
+            "A" if cells.len() >= 6 => {
+                slot.0.gamerscore = cells[3].trim().parse::<u32>().unwrap_or(0);
+                slot.1 = cells[4].trim().parse::<u32>().ok();
+                let secret = cells[5].trim() == "1";
+                slot.0.flags = if secret { 0 } else { X360_FLAG_SHOW_UNACHIEVED };
+            }
+            "T" => {
+                let lang = cells[2].trim().to_ascii_lowercase();
+                let is_en = lang == "en" || lang.starts_with("en-");
+                if is_en || !slot.2 {
+                    slot.0.label = cells[3].trim().to_owned();
+                    slot.0.description = cells[4].trim().to_owned();
+                    slot.0.unachieved_description =
+                        cells.get(5).map(|s| s.trim().to_owned()).unwrap_or_default();
+                    if is_en {
+                        slot.2 = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    by_id
+        .into_values()
+        .filter(|(e, _, _)| !e.label.is_empty())
+        .map(|(mut e, img_id, _)| {
+            e.icon_url = resolve_catalog_icon(catalog_dir, e.id, img_id);
+            e
+        })
+        .collect()
+}
+
+fn resolve_catalog_icon(catalog_dir: &Path, id: u32, image_id: Option<u32>) -> String {
+    let icons_dir = find_child_dir_ci(catalog_dir, "icons");
+    let Some(icons_dir) = icons_dir else {
+        return String::new();
+    };
+    let mut candidates = vec![format!("{id}.png"), format!("{id}.jpg")];
+    if let Some(img) = image_id {
+        candidates.push(format!("{img}.png"));
+        candidates.push(format!("{img}.jpg"));
+    }
+    for name in candidates {
+        let p = icons_dir.join(name);
+        if p.is_file() {
+            return format!("file://{}", p.display());
+        }
+    }
+    String::new()
 }
 
 fn find_metadata_file(root: &Path) -> Option<PathBuf> {

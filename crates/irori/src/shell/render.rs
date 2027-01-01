@@ -271,6 +271,15 @@ impl AppShell {
                 Route::Backloggd,
                 None,
             ),
+            #[cfg(feature = "feature-stats")]
+            (
+                "nav-achievements",
+                gpui_kit::SharedString::from("Achievements"),
+                gpui_kit::component::Icon::new(IconName::Trophy),
+                no_addon && section == "achievements",
+                Route::Achievements,
+                None,
+            ),
         ];
         let addon_rows: Vec<AnyElement> = addon_pages
             .iter()

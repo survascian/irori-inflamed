@@ -1,6 +1,7 @@
 //! Individual achievement cards and DLC/set headings inside the virtualized list.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -269,7 +270,49 @@ impl GamePage {
                             .items_end()
                             .gap_1()
                             .children(rarity_pill)
-                            .children(meta_line.map(|line| trunc_xs(line, c.muted))),
+                            .children(meta_line.map(|line| trunc_xs(line, c.muted)))
+                            .when(self.achievement_edit_mode, |col| {
+                                let ach_key = if !a.key.is_empty() {
+                                    a.key.clone()
+                                } else {
+                                    a.id.clone()
+                                };
+                                let next_unlock = !unlocked;
+                                col.child(
+                                    Button::new(("ach-manual-toggle", row))
+                                        .xsmall()
+                                        .when(next_unlock, |b| b.primary())
+                                        .when(!next_unlock, |b| b.ghost())
+                                        .rounded_full()
+                                        .label(if next_unlock {
+                                            "Mark Unlocked"
+                                        } else {
+                                            "Relock"
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let backend = irori_ui::backend(cx);
+                                            let id = this.id.clone();
+                                            let key = ach_key.clone();
+                                            cx.spawn(async move |entity, cx| {
+                                                let res = backend
+                                                    .toggle_manual_achievement(
+                                                        &id,
+                                                        &key,
+                                                        next_unlock,
+                                                    )
+                                                    .await;
+                                                if let Ok(updated) = res {
+                                                    let _ = entity.update(cx, |page, cx| {
+                                                        page.achievements =
+                                                            crate::page::Load::Ready(updated);
+                                                        cx.notify();
+                                                    });
+                                                }
+                                            })
+                                            .detach();
+                                        })),
+                                )
+                            }),
                     ),
             )
             .into_any_element()

@@ -46,6 +46,9 @@ pub(super) fn set_pending_tab(id: GameId, tab: InfoTab, cx: &mut App) {
 }
 
 pub(super) fn take_pending_tab(id: &GameId, cx: &mut App) -> Option<InfoTab> {
+    if irori_ui::nav::take_game_achievements_tab(id, cx) {
+        return Some(InfoTab::Achievements);
+    }
     if !cx.has_global::<PendingGameTab>() {
         return None;
     }
