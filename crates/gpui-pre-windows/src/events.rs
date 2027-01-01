@@ -601,9 +601,9 @@ impl WindowsWindowInner {
                 .get(),
         };
 
-        // Boost discrete Windows wheel lines (~2x) so each notch covers ~108-120px
+        // Boost discrete Windows wheel lines (~2.4x) so each notch covers ~130px
         // instead of ~54px, matching modern desktop apps when paired with smooth scroll.
-        const WINDOWS_WHEEL_SPEED_MULTIPLIER: f32 = 2.0;
+        const WINDOWS_WHEEL_SPEED_MULTIPLIER: f32 = 2.4;
         let wheel_distance = (wparam.signed_hiword() as f32 / WHEEL_DELTA as f32)
             * wheel_scroll_amount as f32
             * WINDOWS_WHEEL_SPEED_MULTIPLIER;

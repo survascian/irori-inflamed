@@ -2,7 +2,6 @@
 //! Directory with Compact/Rich Art mode, store filters, icon tooltips, and
 //! inline Quick-Peek), plus the Unlock Timeline and Hunter's Queue tabs.
 
-use chrono::Local;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
@@ -23,7 +22,6 @@ use irori_ui::nav;
 use irori_ui::style::{KeyboardFocusable as _, caption, panel};
 use irori_ui::surface::{hover_wash, surface_inset};
 
-use crate::stats::text;
 
 use super::{
     AchievementsHubView, CardStyle, GAMES_PER_PAGE, HubFilter, HubSort, ResolvedUnlock,
@@ -206,10 +204,7 @@ impl AchievementsHubView {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let u = &entry.unlock;
-        let when = irori_core::util::parse_rfc3339(&u.at)
-            .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
-            .map(|d| text::short_date(d.with_timezone(&Local).date_naive()))
-            .unwrap_or_default();
+        let when = self.format_short_date(&u.at);
         let sub = match (!entry.game_title.is_empty(), !when.is_empty()) {
             (true, true) => format!("{} · {when}", entry.game_title),
             (true, false) => entry.game_title.clone(),
@@ -561,16 +556,13 @@ impl AchievementsHubView {
             .iter()
             .enumerate()
             .map(|(m_ix, u)| {
-                let when = irori_core::util::parse_rfc3339(&u.at)
-                    .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
-                    .map(|d| text::short_date(d.with_timezone(&Local).date_naive()).to_string())
-                    .unwrap_or_default();
+                let when = self.format_short_date(&u.at);
                 let mut tip_parts = vec![u.name.clone()];
                 if u.rarity > 0.0 {
                     tip_parts.push(format!("{:.1}% rare", u.rarity));
                 }
                 if !when.is_empty() {
-                    tip_parts.push(when);
+                    tip_parts.push(when.to_string());
                 }
                 let tip: SharedString = tip_parts.join(" · ").into();
                 let icon_el = self.achievement_icon(&u.icon, icon_px, 1.55, None, cx);

@@ -73,22 +73,23 @@ impl OngoingScroll {
         self.smooth_remaining.x += dx;
         self.smooth_remaining.y += dy;
 
-        // Apply an immediate first fraction so response latency is 0ms.
+        // Apply an immediate first fraction so response latency is 0ms while
+        // keeping the glide silky across frames.
         let step_x = if self.smooth_remaining.x.abs() < px(1.0) {
             self.smooth_remaining.x
         } else {
-            self.smooth_remaining.x * 0.24
+            self.smooth_remaining.x * 0.14
         };
         let step_y = if self.smooth_remaining.y.abs() < px(1.0) {
             self.smooth_remaining.y
         } else {
-            self.smooth_remaining.y * 0.24
+            self.smooth_remaining.y * 0.14
         };
         self.smooth_remaining.x -= step_x;
         self.smooth_remaining.y -= step_y;
 
         let more =
-            self.smooth_remaining.x.abs() >= px(0.5) || self.smooth_remaining.y.abs() >= px(0.5);
+            self.smooth_remaining.x.abs() >= px(0.25) || self.smooth_remaining.y.abs() >= px(0.25);
         if !more {
             self.smooth_remaining = Point::default();
             self.smooth_active = false;
@@ -113,13 +114,13 @@ impl OngoingScroll {
             .clamp(0.001, 0.05);
         self.smooth_last_frame = Some(now);
 
-        let factor = 1.0 - (-dt * 18.0).exp();
-        let step_x = if self.smooth_remaining.x.abs() < px(0.5) {
+        let factor = 1.0 - (-dt * 12.0).exp();
+        let step_x = if self.smooth_remaining.x.abs() < px(0.25) {
             self.smooth_remaining.x
         } else {
             self.smooth_remaining.x * factor
         };
-        let step_y = if self.smooth_remaining.y.abs() < px(0.5) {
+        let step_y = if self.smooth_remaining.y.abs() < px(0.25) {
             self.smooth_remaining.y
         } else {
             self.smooth_remaining.y * factor
@@ -129,7 +130,7 @@ impl OngoingScroll {
         self.smooth_remaining.y -= step_y;
 
         let more =
-            self.smooth_remaining.x.abs() >= px(0.5) || self.smooth_remaining.y.abs() >= px(0.5);
+            self.smooth_remaining.x.abs() >= px(0.25) || self.smooth_remaining.y.abs() >= px(0.25);
         if !more {
             let final_x = step_x + self.smooth_remaining.x;
             let final_y = step_y + self.smooth_remaining.y;

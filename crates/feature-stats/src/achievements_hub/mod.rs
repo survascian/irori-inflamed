@@ -21,7 +21,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, Size, WindowExt 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, ScrollHandle,
+    IntoElement, ObjectFit, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
     point, px, rems,
 };
@@ -515,6 +515,8 @@ pub struct AchievementsHubView {
     pub(super) images: Entity<LruImageCache>,
     /// Memoized resolved icon paths/URLs so scrolling never hits `fs::metadata`/`is_file` per frame.
     pub(super) icon_url_cache: RefCell<HashMap<String, String>>,
+    /// Memoized RFC3339 -> short date strings so scrolling never re-parses dates/timezones per frame.
+    pub(super) date_cache: RefCell<HashMap<String, SharedString>>,
 
     // Pinned trophies (persisted)
     pub(super) pinned_keys: Vec<String>,
@@ -583,6 +585,7 @@ impl AchievementsHubView {
             search,
             images: LruImageCache::new(512, cx),
             icon_url_cache: RefCell::new(HashMap::new()),
+            date_cache: RefCell::new(HashMap::new()),
             pinned_keys: load_pinned_keys(),
             pinned_resolved: Vec::new(),
             totals: AchievementTotals::default(),
@@ -1249,6 +1252,23 @@ impl AchievementsHubView {
         .detach();
     }
 
+    pub(super) fn format_short_date(&self, raw: &str) -> SharedString {
+        if raw.is_empty() {
+            return SharedString::default();
+        }
+        if let Some(cached) = self.date_cache.borrow().get(raw) {
+            return cached.clone();
+        }
+        let formatted: SharedString = irori_core::util::parse_rfc3339(raw)
+            .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+            .map(|d| crate::stats::text::short_date(d.with_timezone(&Local).date_naive()))
+            .unwrap_or_default();
+        self.date_cache
+            .borrow_mut()
+            .insert(raw.to_string(), formatted.clone());
+        formatted
+    }
+
     pub(super) fn achievement_icon(
         &self,
         icon_url: &str,
@@ -1328,21 +1348,28 @@ impl Render for AchievementsHubView {
             .child(self.render_header(cx))
             .child(
                 div()
-                    .id("achievements-hub-scroll")
-                    .track_scroll(&self.scroll)
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scrollbar()
+                    .w_full()
                     .child(
-                        v_flex()
-                            .w_full()
-                            .max_w(rems(84.))
-                            .mx_auto()
-                            .px_6()
-                            .py_5()
-                            .gap_4()
-                            .child(body),
-                    ),
+                        div()
+                            .id("achievements-hub-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .max_w(rems(84.))
+                                    .mx_auto()
+                                    .px_6()
+                                    .py_5()
+                                    .gap_4()
+                                    .child(body),
+                            ),
+                    )
+                    .vertical_scrollbar(&self.scroll),
             )
     }
 }
