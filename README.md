@@ -14,68 +14,66 @@
 Cleanly isolated on top of `v1.7.1` (9 commits, 19 files, `+5,715 / -35`, verified with `cargo check -p irori`):
 
 * **WebView Sign-In & Session Sync** (`crates/sign-in/src/backloggd.rs`, `crates/sign-in/src/lib.rs`)
-  * Native Backloggd login flow and persistent session cookie sync.
+  * *Why:* Backloggd has no public OAuth/API key flow, so authenticating via an embedded WebView and syncing session cookies lets Irori read and write user logs natively without asking for raw credentials or manual cookie pasting.
+  * *What:* Native Backloggd login flow and persistent session cookie sync.
 * **Backloggd Service & Data Layer** (`crates/services/src/backloggd.rs`, `crates/services/src/lib.rs`)
-  * Game matching, review/log submission, playthrough history fetching, Backloggd average rating lookup, and Steam user review % via `appreviewhistogram` API (with `storesearch` fallback).
+  * *Why:* Keeps all Backloggd HTTP/HTML parsing, game matching, playthrough history, and rating lookups isolated in the service layer; also adds `appreviewhistogram` + `storesearch` fallback because Steam's standard store endpoint frequently omits or rate-limits review percentages for non-Steam / renamed entries.
+  * *What:* Game matching, review/log submission, playthrough history fetching, Backloggd average rating lookup, and Steam user review % fetching.
 * **Native GPUI Review & Playthrough Modal** (`crates/ui/src/backloggd.rs`, `crates/feature-game/src/page/menu/helpers.rs`, `crates/feature-library/src/view/menus.rs`)
-  * Accessible from game page and library context menus.
-  * Unified calendar showing start date, finish date, and playthrough range together.
-  * Prompts to view/edit existing playthroughs or create a new log.
+  * *Why:* Opening a browser tab every time you finish or log a game breaks launcher flow, and Backloggd's web form makes it easy to accidentally create duplicate playthroughs instead of editing an existing one.
+  * *What:* Native GPUI modal from game & library context menus, a unified calendar showing start/finish/playthrough range together, and a prompt to view/edit existing playthroughs or create a new log.
 * **Native GPUI Backloggd Sidebar Hub** (`crates/ui/src/backloggd_page.rs`, `crates/irori/src/pages.rs`, `crates/irori/src/shell/render.rs`, `crates/irori/src/sidebar.rs`, `crates/ui/src/nav.rs`)
-  * Dedicated sidebar hub page and persistent WebView launcher.
-  * Custom Backloggd `B` + underline SVG logo and `NotebookPen` iconography across nav, menus, and hub.
+  * *Why:* Gives players a fast in-app place to browse their Backloggd profile/shelves alongside their Irori library, with a persistent WebView escape hatch for anything the native UI doesn't cover. Replaced the generic `Star` icon with a custom Backloggd `B` + underline SVG and `NotebookPen` so it isn't confused with Irori's Favorites/Stars.
+  * *What:* Dedicated sidebar hub page, persistent WebView launcher, and custom Backloggd iconography.
 * **Game Page Rating Pills (Backloggd + Steam)** (`crates/feature-game/src/compat_source.rs`, `crates/feature-game/src/hooks.rs`, `crates/feature-game/src/page/compat.rs`, `crates/feature-game/src/page/details.rs`, `crates/feature-game/src/page/details/helpers.rs`, `crates/feature-game/src/page/reception.rs`)
-  * Displays Backloggd average rating and Steam user review % pills in both the **About** card and **Details** panel.
+  * *Why:* Critic scores alone don't reflect community reception—especially for older, emulated, or non-Steam games—so surfacing Backloggd average and Steam user review % directly in the **About** card and **Details** panel gives immediate player-sentiment context.
+  * *What:* Backloggd average rating and Steam user review % pills in both views.
 
 ### Branch 2: `feat/achievements` (Achievements Hub & Vault Only)
 
 Cleanly isolated on top of `v1.7.1` (1 commit, 19 files, `+4,052 / -23`, verified with `cargo check -p irori` with zero warnings):
 
 * **Full-Library Achievements Hub & Trophy Cabinet** (`crates/feature-stats/src/achievements_hub/mod.rs`, `render_hero.rs`, `render_sections.rs`, `crates/ui/src/nav.rs`, `crates/irori/src/pages.rs`, `crates/irori/src/shell/render.rs`, `crates/irori/src/sidebar.rs`)
-  * New sidebar page (`Route::Achievements`, `Ctrl+5` / `⌘5`) summarizing achievements across the entire library.
-  * One-shot deep-link navigation (`open_game_achievements`) straight to a game's Achievements tab (`crates/feature-game/src/page/info.rs`).
+  * *Why:* Achievements were previously siloed inside individual game pages with no cross-library overview or trophy cabinet, and clicking a game from an achievement summary landed on the game's default tab instead of its Achievements tab.
+  * *What:* Dedicated sidebar page (`Route::Achievements`, `Ctrl+5` / `⌘5`) summarizing achievements across the entire library, plus one-shot deep-link navigation (`open_game_achievements`, `crates/feature-game/src/page/info.rs`).
 * **Permanent Local Achievement Vault & Manual Edit Mode** (`crates/services/src/achievements.rs`, `crates/feature-game/src/page/achievements/render.rs`, `rows.rs`, `crates/feature-game/src/page/mod.rs`)
-  * Stores achievement snapshots and manual overrides under `%APPDATA%\irori\achievements\` (`vault/`, `manual_overrides.json`, plus 10 rotating backups) so uninstalling a game never erases earned achievements.
-  * Adds **Edit Unlocks** mode on the game page with **Mark Unlocked / Relock** toggles per achievement.
+  * *Why:* Uninstalling a game (especially non-Steam, DRM-free, or recomp titles) could wipe its local achievement state from view, and offline/untracked unlocks had no way to be corrected manually.
+  * *What:* Permanent vault under `%APPDATA%\irori\achievements\` (`vault/`, `manual_overrides.json`, plus 10 rotating backups) so earned achievements never regress, paired with an **Edit Unlocks** mode (**Mark Unlocked / Relock**) on the game page.
 * **Optional Achievement Watcher Next Snapshot Fallback** (`crates/services/src/achievements.rs`, `crates/store-recomp/src/achievements.rs`, `crates/feature-stats/src/achievements_hub/mod.rs`)
-  * Reads standard `%APPDATA%\Achievement Watcher Next\cache\library_snapshot\library.json` when present (for uninstalled/recomp metadata, rarity %, and local icons) and gracefully no-ops when Achievement Watcher Next is not installed.
+  * *Why:* For uninstalled or recomp games where live store/file APIs don't return full schema/rarity/icons, Achievement Watcher Next already maintains a local library snapshot; reading it opportunistically fills those gaps with zero setup.
+  * *What:* Reads standard `%APPDATA%\Achievement Watcher Next\cache\library_snapshot\library.json` when present and gracefully no-ops when AW Next isn't installed.
 * **Xbox Achievements Rarity & Contract v4** (`crates/xbox/src/api.rs`, `crates/store-xbox/src/launch.rs`)
-  * Requests Xbox achievements contract `"4"` and parses `rarity.currentPercentage` and `rarity.currentCategory`.
+  * *Why:* Xbox Live's older achievement contract omitted achievement rarity percentages and rarity tiers, leaving Xbox games without rarity pills compared to Steam.
+  * *What:* Requests Xbox achievements contract `"4"` and parses `rarity.currentPercentage` and `rarity.currentCategory`.
 * **ReXGlue & COGBox Local Achievement Catalogs** (`crates/file-achievements/src/rexglue.rs`)
-  * Parses COGBox `achievements/<TITLE_ID>/catalog.txt` and ReXGlue `cache/achievements/catalog.tsv` with local PNG icon resolution.
+  * *Why:* Static recompilations using ReXGlue or COGBox only showed raw IDs or missing icons because their local catalog formats (`catalog.tsv` / `catalog.txt`) weren't parsed.
+  * *What:* Parses COGBox `achievements/<TITLE_ID>/catalog.txt` and ReXGlue `cache/achievements/catalog.tsv` with local PNG icon resolution.
 
 ### Branch 3: `v1.7.1-mods` (Full Modded `v1.7.1`)
 
 Includes everything in **`feat/backloggd`** and **`feat/achievements`** above, plus 28 additional commits across these areas:
 
 * **Big Picture — Netflix-Style Spotlight Landing Tab** (`crates/feature-bigpicture/src/view/landing.rs`, `input.rs`, `mod.rs`, `crates/ui-bigpicture/src/look.rs`)
-  * Neutral Spotlight landing tab with a configurable game pool.
-  * 10-second auto-cycle carousel (timer resets on every manual page change), left/right edge carousel arrows, and preloaded next-game descriptions.
-  * Plays trailers immediately on the backdrop; pressing **Down** reveals **Play/Install**, **Details**, and **Trailer** buttons with simplified labels and controller-aware glyphs.
-  * Pressing **Esc / Back** from Home or Spotlight exits back to desktop.
+  * *Why:* Wanted a relaxed, couch-friendly "attract/discovery" landing view that showcases your library like a streaming app without immediately trapping focus in a dense grid—and pressing Back/Esc from Home or Spotlight should cleanly return to desktop instead of feeling stuck.
+  * *What:* Neutral Spotlight landing tab with a configurable game pool, 10s auto-cycle carousel (reset on manual page change), left/right edge arrows, preloaded next-game descriptions, immediate backdrop trailer playback, Down-press reveal for **Play/Install / Details / Trailer** with controller-aware glyphs, and Esc/Back to desktop.
 * **Big Picture — Home Showcase, Navigation & Clearlogo Polish** (`crates/feature-bigpicture/src/view/home.rs`, `showcase.rs`, `chrome.rs`, `chrome/hints.rs`, `ambient.rs`, `ambient_prefetch.rs`, `crates/feature-bp-overlay/src/quick_access/`)
-  * Neutral HeaderBar focus on Home/Library tabs to pause trailers.
-  * Debounced & cancellable trailer/description lookups during fast scrolling.
-  * Compacted shelf tabs and trimmed top-bar height to prevent shelf pill top-clipping; pulled Showcase rail and game list closer to header.
-  * Removed redundant Showcase footer and Play/Details footer hints; anchored hero info closer to bottom; removed Play icon on Home Showcase buttons to match controller-only glyphs; fixed Showcase glow clipping.
-  * Removed dashboard tags and prioritized user metadata when resolving descriptions.
-  * Smart aspect-balanced clearlogo scaler + **Logo scale** stepper in Quick Access.
+  * *Why:* Fast scrolling previously fired redundant trailer/description fetches causing stutter; shelf pills were clipping against the top bar; the Showcase footer duplicated on-screen action buttons and pushed hero info too high; glow effects clipped at card edges; wide vs tall clearlogos rendered at wildly inconsistent visual weights; and users had no neutral focus state to pause noisy trailers.
+  * *What:* Neutral HeaderBar focus to pause trailers; debounced & cancellable trailer/description lookups; compacted shelf tabs and trimmed top bar height; removed redundant Showcase footer/hints and anchored hero info closer to bottom; removed Play icon on Home Showcase buttons for consistent controller-only glyphs; fixed Showcase glow clipping; removed dashboard tags and prioritized user metadata descriptions; added smart aspect-balanced clearlogo scaling + **Logo scale** stepper in Quick Access.
 * **Big Picture & Desktop — Trailers & Media Playback** (`crates/media-hls/src/ytdlp.rs`, `crates/extras/src/igdb/`, `crates/services/src/custom_trailers.rs`, `crates/ui/src/trailer_picker.rs`, `crates/ui/src/ambient_media/preview.rs`, `crates/ui/src/animated_backdrop.rs`)
-  * IGDB / YouTube trailer fallback for non-Steam games via `yt-dlp`.
-  * Desktop **"Choose preview trailer"** picker modal to override Big Picture preview trailers per game.
-  * Auto-fades Big Picture UI after 12 seconds of trailer playback and restores on loop.
-  * Passes `-y` to `ffmpeg` so Windows WASAPI named-pipe audio opens reliably.
+  * *Why:* Non-Steam, console, and emulated games had no Steam trailer URLs; sometimes an auto-picked trailer was wrong (e.g. DLC or teaser) with no way to override it; persistent UI chrome obscured trailers during prolonged viewing; and `ffmpeg` hung on Windows WASAPI named pipes without `-y`.
+  * *What:* IGDB/YouTube trailer fallback via `yt-dlp`, desktop **"Choose preview trailer"** picker modal per game, 12s UI auto-fade during trailer playback (restoring on loop), and `-y` passed to `ffmpeg` for reliable Windows audio.
 * **Native Riot Games Launcher Support** (`crates/store-launchers/src/riot.rs`, `scan.rs`, `store_impl.rs`)
-  * Native Riot Games discovery, Vanguard-safe process tracking, and custom Riot fist icon.
+  * *Why:* Riot titles (League, Valorant, etc.) weren't auto-discovered, and aggressive process-inspection techniques conflict with Riot Vanguard.
+  * *What:* Native Riot Games discovery, Vanguard-safe process tracking, and custom Riot fist icon.
 * **Playtime & Stats Enhancements** (`crates/feature-stats/src/playtime_dialog/`, `crates/feature-stats/src/stats/`, `crates/services-backups/src/manual_sessions.rs`)
-  * Calendar & month-range manual playtime picker, span bars, and quick-edit buttons in Stats Overview and Sheet views.
+  * *Why:* Logging historical playtime from before using Irori (or multi-week console playthroughs) was tedious with single-date/raw text entry and hard to visualize or edit afterward.
+  * *What:* Calendar & month-range manual playtime picker, span bars, and quick-edit buttons across Stats Overview and Sheet views.
 * **Artwork Picker & Animated Media Fixes** (`crates/services/src/art_cache/encode.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/parts.rs`)
-  * Decodes animated WebP/APNG first frames, adds hover preview, and declutters Art Picker pills.
-  * Uses `image.url` for animated SteamGridDB thumbnails and decodes `.webm` via `ffmpeg` fallback.
+  * *Why:* Animated SteamGridDB WebP/APNG/WebM assets either failed to decode, showed broken thumbnails, or cluttered the Art Picker with noisy pills.
+  * *What:* Decodes animated WebP/APNG first frames, previews on hover, declutters Art Picker pills, uses `image.url` for animated SteamGridDB thumbs, and decodes `.webm` via `ffmpeg` fallback.
 * **Desktop UI, Store Icons & Personal Fork Identity** (`crates/ui/src/components/store_logo.rs`, `store_badge.rs`, `crates/feature-library/src/view/`, `Cargo.toml`, `assets/brand/irori-mark.svg`, `packaging/irori-modded.ico`, `crates/irori/build.rs`)
-  * Built-in & custom SVG store icons for **Other**, **Recomp**, and **Xbox**, plus a full-card tight top-left vignette for store icon hover shadows.
-  * Flips popup submenus left/up when near window edges *(currently done by vendoring `crates/gpui-component/` in `Cargo.toml` in `067e947a`)*.
-  * *(Fork-only)* Blue-flame nightly icon and separate Windows app identity (`295f5fb2`).
+  * *Why:* **Other**, **Recomp**, and **Xbox** games lacked crisp store marks and white logos washed out on bright covers without a top-left vignette; popup submenus clipped off-screen when opened near window edges; and running a personal modded build alongside official Irori on Windows needed a distinct icon and app identity to avoid taskbar/shortcut collisions.
+  * *What:* Built-in & custom SVG store icons for Other/Recomp/Xbox with full-card tight top-left hover vignette; popup submenu edge-flipping *(currently done by vendoring `crates/gpui-component/` in `Cargo.toml` in `067e947a`)*; and *(fork-only)* blue-flame nightly icon + separate Windows identity (`295f5fb2`).
 
 ---
 
