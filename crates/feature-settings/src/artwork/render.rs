@@ -194,6 +194,7 @@ impl ArtworkPanel {
     fn studio_tabs(&self, cx: &mut Context<Self>) -> CapsuleTabs {
         let slots = [
             (ArtSlot::Cover, "art-tab-cover"),
+            (ArtSlot::Square, "art-tab-square"),
             (ArtSlot::Background, "art-tab-background"),
             (ArtSlot::Wide, "art-tab-wide"),
             (ArtSlot::Logo, "art-tab-logo"),
@@ -517,12 +518,13 @@ impl ArtworkPanel {
 
         let (well_h, decode_rem) = match slot {
             ArtSlot::Cover => (13.5, 10.0),
+            ArtSlot::Square => (11.5, 11.5),
             ArtSlot::Background => (ROW1_WELL_H, 36.0),
             ArtSlot::Wide => (ROW2_WELL_H, 22.0),
             ArtSlot::Logo => (ROW2_WELL_H, 18.0),
             ArtSlot::Icon => (ROW2_WELL_H, 6.0),
         };
-        let contain = matches!(slot, ArtSlot::Logo | ArtSlot::Icon);
+        let contain = matches!(slot, ArtSlot::Logo | ArtSlot::Icon | ArtSlot::Square);
         let stage_bg = if slot == ArtSlot::Logo {
             if is_dark { c.bg } else { c.fg.opacity(0.90) }
         } else {

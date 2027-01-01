@@ -700,6 +700,7 @@ pub fn open_art_picker_dialog(
 ) {
     let kind = match slot {
         ArtSlot::Cover => ArtKind::Cover,
+        ArtSlot::Square => ArtKind::Square,
         ArtSlot::Wide => ArtKind::Wide,
         ArtSlot::Background => ArtKind::Background,
         ArtSlot::Logo => ArtKind::Logo,

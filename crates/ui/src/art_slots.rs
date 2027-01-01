@@ -10,8 +10,9 @@ use irori_core::{ArtSlotKind, GameInfo, GameOverrides, Runner};
 use irori_extras::launchbox::{PhysicalMedium, medium_for_system};
 
 /// The art slots managed by the per-game Artwork panel.
-pub const SLOTS: [ArtSlot; 5] = [
+pub const SLOTS: [ArtSlot; 6] = [
     ArtSlot::Cover,
+    ArtSlot::Square,
     ArtSlot::Wide,
     ArtSlot::Background,
     ArtSlot::Logo,
@@ -21,9 +22,12 @@ pub const SLOTS: [ArtSlot; 5] = [
 /// Whether a user screenshot makes sense for `slot`.
 ///
 /// Opaque 16:9 screenshots are never usable as transparent Logos or square
-/// desktop Icons, so only Cover, Wide cover, and Background offer the picker.
+/// desktop Icons, so only Cover, Square, Wide cover, and Background offer the picker.
 pub fn accepts_screenshot(slot: ArtSlot) -> bool {
-    matches!(slot, ArtSlot::Cover | ArtSlot::Wide | ArtSlot::Background)
+    matches!(
+        slot,
+        ArtSlot::Cover | ArtSlot::Square | ArtSlot::Wide | ArtSlot::Background
+    )
 }
 
 /// Whether `runner` comes from local entries rather than an online store
@@ -39,6 +43,7 @@ pub fn is_local_runner(runner: Runner) -> bool {
 pub const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
     match slot {
         ArtSlot::Cover => ArtSlotKind::Cover,
+        ArtSlot::Square => ArtSlotKind::Square,
         ArtSlot::Wide => ArtSlotKind::Wide,
         ArtSlot::Background => ArtSlotKind::Background,
         ArtSlot::Logo => ArtSlotKind::Logo,
@@ -47,11 +52,12 @@ pub const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
 }
 
 /// Clear the art overrides managed by this panel (including physical media and
-/// any cleared-slot tombstones) while keeping title, square art, game modes,
-/// and all other overrides intact.
+/// any cleared-slot tombstones) while keeping title, game modes, and all other
+/// overrides intact.
 pub fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
     let mut next = overrides.clone();
     next.art_cover = None;
+    next.art_square = None;
     next.art_wide = None;
     next.art_background = None;
     next.art_logo = None;
@@ -67,6 +73,7 @@ pub fn clear_auto_slot(overrides: &GameOverrides, slot: ArtSlot) -> GameOverride
     let mut next = overrides.clone();
     match slot {
         ArtSlot::Cover => next.art_cover = None,
+        ArtSlot::Square => next.art_square = None,
         ArtSlot::Wide => next.art_wide = None,
         ArtSlot::Background => next.art_background = None,
         ArtSlot::Logo => next.art_logo = None,
@@ -155,6 +162,7 @@ pub enum Source {
 pub fn override_of(o: &GameOverrides, slot: ArtSlot) -> Option<&str> {
     match slot {
         ArtSlot::Cover => o.art_cover.as_deref(),
+        ArtSlot::Square => o.art_square.as_deref(),
         ArtSlot::Wide => o.art_wide.as_deref(),
         ArtSlot::Background => o.art_background.as_deref(),
         ArtSlot::Logo => o.art_logo.as_deref(),
@@ -187,6 +195,7 @@ pub fn store_art(game: &GameInfo, slot: ArtSlot) -> Option<&str> {
             game.art_cover.as_deref()
         }
         ArtSlot::Cover => game.cover_art(),
+        ArtSlot::Square => game.art_square.as_deref(),
         ArtSlot::Wide => game.art_wide.as_deref(),
         ArtSlot::Background => game.art_background.as_deref(),
         ArtSlot::Logo => game.art_logo.as_deref(),
@@ -213,6 +222,7 @@ pub fn with_art(
     }
     match slot {
         ArtSlot::Cover => next.art_cover = value,
+        ArtSlot::Square => next.art_square = value,
         ArtSlot::Wide => next.art_wide = value,
         ArtSlot::Background => next.art_background = value,
         ArtSlot::Logo => next.art_logo = value,
@@ -293,6 +303,7 @@ pub fn is_exe(path: &Path) -> bool {
 pub fn slot_id(slot: ArtSlot) -> &'static str {
     match slot {
         ArtSlot::Cover => "cover",
+        ArtSlot::Square => "square",
         ArtSlot::Wide => "wide",
         ArtSlot::Background => "background",
         ArtSlot::Logo => "logo",
@@ -303,6 +314,7 @@ pub fn slot_id(slot: ArtSlot) -> &'static str {
 pub fn slot_label(slot: ArtSlot) -> SharedString {
     match slot {
         ArtSlot::Cover => t("settings.art.cover"),
+        ArtSlot::Square => t("settings.art.square"),
         ArtSlot::Wide => t("settings.art.wide"),
         ArtSlot::Background => t("settings.art.background"),
         ArtSlot::Logo => t("settings.art.logo"),
@@ -313,6 +325,7 @@ pub fn slot_label(slot: ArtSlot) -> SharedString {
 pub fn slot_hint(slot: ArtSlot) -> SharedString {
     match slot {
         ArtSlot::Cover => t("settings.art.cover_hint"),
+        ArtSlot::Square => t("settings.art.square_hint"),
         ArtSlot::Wide => t("settings.art.wide_hint"),
         ArtSlot::Background => t("settings.art.background_hint"),
         ArtSlot::Logo => t("settings.art.logo_hint"),
