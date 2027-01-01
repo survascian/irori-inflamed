@@ -1,13 +1,13 @@
 > [!NOTE]
-> **About this fork (`survascian/irori-backloggd`)**
+> **About this fork (`survascian/irori-inflamed`)**
 >
 > This fork contains **three separate branches** based on upstream [`v1.7.1`](https://github.com/irori-app/irori/releases/tag/v1.7.1) so each major feature can be reviewed cleanly on its own while also making my full modded `v1.7.1` build available for reference. *(None of these branches touch `main` or include unrelated/unreleased experiments.)*
 >
 > | Branch | Summary | Links |
 > | --- | --- | --- |
-> | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/backloggd) |
-> | **`feat/achievements`** | **Achievements Hub & Vault only** (1 commit, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/achievements) |
-> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (38 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
+> | **`feat/backloggd`** | **Backloggd integration only** (9 commits, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/backloggd) |
+> | **`feat/achievements`** | **Achievements Hub & Vault only** (1 commit, 19 files, compiles standalone on `v1.7.1`) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/feat/achievements) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:feat/achievements) |
+> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (38 commits = `feat/backloggd` + `feat/achievements` + Big Picture, Riot, Playtime, Art & UI mods) | [Browse branch](https://github.com/survascian/irori-inflamed/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-inflamed:v1.7.1-mods) |
 
 ### Branch 1: `feat/backloggd` (Backloggd Integration Only)
 
