@@ -1,3 +1,15 @@
+> [!NOTE]
+> **About this fork (`survascian/irori-backloggd`)**
+>
+> This fork contains **two separate branches** based on upstream [`v1.7.1`](https://github.com/irori-app/irori/releases/tag/v1.7.1) so the Backloggd integration can be reviewed cleanly on its own while also making my full modded `v1.7.1` build available for reference:
+>
+> | Branch | Scope | Links |
+> | --- | --- | --- |
+> | **`feat/backloggd`** | **Backloggd integration only** (19 files, compiles standalone on `v1.7.1`): WebView login & session sync (`crates/sign-in/src/backloggd.rs`), Backloggd service/playthroughs/ratings (`crates/services/src/backloggd.rs`), native GPUI review modal & unified calendar (`crates/ui/src/backloggd.rs`), native GPUI sidebar hub (`crates/ui/src/backloggd_page.rs`), and game page Backloggd/Steam rating pills. | [Browse branch](https://github.com/survascian/irori-backloggd/tree/feat/backloggd) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:feat/backloggd) |
+> | **`v1.7.1-mods`** | **Full personal modded `v1.7.1`** (37 commits): includes everything in `feat/backloggd`, plus Big Picture Spotlight landing tab & Showcase polish, IGDB/YouTube trailer fallback & desktop trailer picker, native Riot Games launcher support, calendar/month-range manual playtime picker, animated WebP/APNG/WebM art picker fixes, and custom store icons. *(Note: `crates/gpui-component/` is only vendored here for a popup-submenu edge-flip fix in `067e947a`, and `295f5fb2` is just personal fork branding/Windows ID.)* | [Browse branch](https://github.com/survascian/irori-backloggd/tree/v1.7.1-mods) · [Diff vs `v1.7.1`](https://github.com/irori-app/irori/compare/v1.7.1...survascian:irori-backloggd:v1.7.1-mods) |
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/tour/intro-still.webp">
